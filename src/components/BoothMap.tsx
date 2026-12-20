@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Plus, Minus, Maximize2 } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Plus, Minus, Maximize2, Hand } from "lucide-react";
 import { Booth, Category, ZoneCode } from "@/types/database";
 import { getWalkingRoutePoints } from "@/data/mockData";
 
@@ -61,6 +61,9 @@ const ZONE_FILL: Record<
   },
 };
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 2.4;
+
 export default function BoothMap({
   booths,
   categories,
@@ -68,7 +71,26 @@ export default function BoothMap({
   activeZone,
   onSelectBooth,
 }: BoothMapProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Pointer & pinch tracking refs
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const dragStartRef = useRef<{
+    x: number;
+    y: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
+  const pinchStartRef = useRef<{
+    distance: number;
+    zoom: number;
+  } | null>(null);
+  const hasDraggedRef = useRef(false);
 
   const selectedBooth =
     booths.find((b) => b.booth_id === selectedBoothId) || null;
@@ -77,26 +99,161 @@ export default function BoothMap({
     ? categories.find((c) => c.category_id === selectedBooth.category_id)
     : null;
 
-  const handleZoomIn = () => setZoom((z) => Math.min(1.6, +(z + 0.2).toFixed(2)));
-  const handleZoomOut = () => setZoom((z) => Math.max(0.85, +(z - 0.15).toFixed(2)));
-  const handleReset = () => setZoom(1);
+  const clampPan = useCallback(
+    (nextX: number, nextY: number, currentZoom: number) => {
+      const el = viewportRef.current;
+      if (!el || currentZoom <= 1) {
+        return { x: 0, y: 0 };
+      }
+      const maxOffsetX = (el.clientWidth * (currentZoom - 1)) / 2 + 40;
+      const maxOffsetY = (el.clientHeight * (currentZoom - 1)) / 2 + 40;
+      return {
+        x: Math.max(-maxOffsetX, Math.min(maxOffsetX, nextX)),
+        y: Math.max(-maxOffsetY, Math.min(maxOffsetY, nextY)),
+      };
+    },
+    []
+  );
+
+  const updateZoom = useCallback(
+    (targetZoom: number) => {
+      const clamped = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, +targetZoom.toFixed(2))
+      );
+      setZoom(clamped);
+      setPan((prev) => clampPan(prev.x, prev.y, clamped));
+    },
+    [clampPan]
+  );
+
+  const handleZoomIn = () => updateZoom(zoom + 0.3);
+  const handleZoomOut = () => updateZoom(zoom - 0.3);
+  const handleReset = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  // Mouse wheel zoom (Ctrl+Wheel anytime, or Wheel when already zoomed in)
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && zoom <= 1) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.18 : -0.18;
+      updateZoom(zoom + delta);
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [zoom, updateZoom]);
+
+  const getDistance = (
+    p1: { x: number; y: number },
+    p2: { x: number; y: number }
+  ) => Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Ignore clicks on zoom buttons
+    if ((e.target as HTMLElement).closest("button")) return;
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    if (activePointersRef.current.size === 1) {
+      hasDraggedRef.current = false;
+      setIsDragging(true);
+      dragStartRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        panX: pan.x,
+        panY: pan.y,
+      };
+      pinchStartRef.current = null;
+    } else if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      pinchStartRef.current = {
+        distance: getDistance(pts[0], pts[1]),
+        zoom,
+      };
+      dragStartRef.current = null;
+      hasDraggedRef.current = true;
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Pinch-to-zoom with 2 fingers
+    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = getDistance(pts[0], pts[1]);
+      if (pinchStartRef.current.distance > 0) {
+        const scale = dist / pinchStartRef.current.distance;
+        updateZoom(pinchStartRef.current.zoom * scale);
+      }
+      return;
+    }
+
+    // Drag-to-pan with 1 finger / mouse
+    if (activePointersRef.current.size === 1 && dragStartRef.current) {
+      const dx = e.clientX - dragStartRef.current.x;
+      const dy = e.clientY - dragStartRef.current.y;
+      if (Math.hypot(dx, dy) > 5) {
+        hasDraggedRef.current = true;
+      }
+      if (zoom > 1) {
+        setPan(
+          clampPan(
+            dragStartRef.current.panX + dx,
+            dragStartRef.current.panY + dy,
+            zoom
+          )
+        );
+      }
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (activePointersRef.current.size === 0) {
+      setIsDragging(false);
+      dragStartRef.current = null;
+    }
+  };
+
+  const handleBoothClick = (boothId: string) => {
+    if (hasDraggedRef.current) return;
+    onSelectBooth(boothId);
+  };
 
   return (
     <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 overflow-hidden map-dot-grid">
       {/* Zoom controls floating top-right */}
-      <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5">
+      <div className="absolute top-3 right-3 z-20 flex flex-col items-center gap-1.5">
         <button
           type="button"
           onClick={handleZoomIn}
           aria-label="ซูมเข้า"
+          title="ซูมเข้า"
           className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 transition"
         >
           <Plus className="w-4 h-4" />
         </button>
+        <span className="px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-stone-800/90 border border-cream-200 dark:border-stone-700 text-[10px] font-bold text-stone-600 dark:text-stone-300 shadow-sm select-none">
+          {Math.round(zoom * 100)}%
+        </span>
         <button
           type="button"
           onClick={handleZoomOut}
           aria-label="ซูมออก"
+          title="ซูมออก"
           className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 transition"
         >
           <Minus className="w-4 h-4" />
@@ -112,13 +269,35 @@ export default function BoothMap({
         </button>
       </div>
 
-      {/* Scrollable zoom container */}
-      <div className="overflow-auto p-2 sm:p-3">
+      {/* Subtle pan/zoom helper badge */}
+      <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-stone-900/80 border border-cream-200/80 dark:border-stone-700/80 text-[10px] font-medium text-stone-500 dark:text-stone-400 backdrop-blur-sm">
+        <Hand className="w-3 h-3 shrink-0" />
+        <span>
+          {zoom > 1 ? "ลากเพื่อเลื่อนดูแผนผัง" : "กด +/- หรือถ่าง 2 นิ้วเพื่อซูม"}
+        </span>
+      </div>
+
+      {/* Smooth Pan & Zoom Viewport */}
+      <div
+        ref={viewportRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
+        className={`relative overflow-hidden p-2 sm:p-3 touch-none select-none ${
+          zoom > 1
+            ? isDragging
+              ? "cursor-grabbing"
+              : "cursor-grab"
+            : "cursor-default"
+        }`}
+      >
         <div
-          className="mx-auto transition-transform duration-200 origin-top"
+          className="mx-auto will-change-transform"
           style={{
-            width: `${zoom * 100}%`,
-            minWidth: "320px",
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+            transformOrigin: "center center",
+            transition: isDragging ? "none" : "transform 160ms ease-out",
           }}
         >
           <svg
@@ -232,7 +411,7 @@ export default function BoothMap({
               return (
                 <g
                   key={booth.booth_id}
-                  onClick={() => onSelectBooth(booth.booth_id)}
+                  onClick={() => handleBoothClick(booth.booth_id)}
                   className="cursor-pointer transition-opacity duration-150"
                   style={{ opacity: isDimmed ? 0.3 : 1 }}
                 >
