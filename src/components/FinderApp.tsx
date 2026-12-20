@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Search,
   Map as MapIcon,
@@ -10,6 +11,7 @@ import {
   SlidersHorizontal,
   ArrowLeft,
   RotateCcw,
+  Lock,
 } from "lucide-react";
 import BoothMap from "@/components/BoothMap";
 import InventionDetailModal from "@/components/InventionDetailModal";
@@ -210,6 +212,14 @@ export default function FinderApp() {
 
             <div className="flex items-center gap-2">
               <PwaInstallButton />
+              <Link
+                href="/admin"
+                aria-label="ผู้ดูแลระบบ"
+                title="ผู้ดูแลระบบ"
+                className="lg:hidden w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white/60 hover:text-white flex items-center justify-center transition"
+              >
+                <Lock className="w-3.5 h-3.5" />
+              </Link>
               <button
                 type="button"
                 onClick={() => setDarkMode((d) => !d)}
@@ -679,9 +689,19 @@ export default function FinderApp() {
       <footer className="hidden lg:block border-t border-cream-200 dark:border-stone-800 bg-cream-50/80 dark:bg-[#1a1715]">
         <div className="max-w-[1400px] mx-auto px-8 py-4 flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
           <span>วิทยาลัยเทคนิคนครศรีธรรมราช • อาคาร 107 ปี</span>
-          <span className="tracking-widest uppercase text-[11px]">
-            EXHIBITION WAYFINDING
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="tracking-widest uppercase text-[11px]">
+              EXHIBITION WAYFINDING
+            </span>
+            <Link
+              href="/admin"
+              aria-label="ผู้ดูแลระบบ"
+              title="ผู้ดูแลระบบ"
+              className="p-1.5 rounded-lg text-stone-400/60 hover:text-brand-600 dark:hover:text-amber-300 hover:bg-cream-200/60 dark:hover:bg-stone-800 transition"
+            >
+              <Lock className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </footer>
 
