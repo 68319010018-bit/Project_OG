@@ -1,0 +1,21 @@
+{
+  "name": "ค้นหาสิ่งประดิษฐ์ อาคาร 107 ปี - วท.นครศรีธรรมราช",
+  "short_name": "ผังสิ่งประดิษฐ์ 107 ปี",
+  "description": "ระบบจัดหาสิ่งประดิษฐ์และแผนผังนำทาง อาคาร 107 ปี วิทยาลัยเทคนิคนครศรีธรรมราช",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f1ea",
+  "theme_color": "#8c2312",
+  "icons": [
+    {
+      "src": "/college-logo.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "/college-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

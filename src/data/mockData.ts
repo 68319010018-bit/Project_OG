@@ -1,0 +1,366 @@
+import { Booth, Category, Invention, ZoneCode } from "@/types/database";
+
+export const CATEGORIES: Category[] = [
+  {
+    category_id: 1,
+    category_name: "ประเภทที่ 1 ด้านพัฒนาคุณภาพชีวิต",
+    short_name: "ประเภท 1",
+    zone_code: "A",
+    color_hex: "#6D5BD0",
+    bg_light: "#EAE6FC",
+    text_dark: "#4836A8",
+    reg_desk: "ฝั่งซ้าย (ลงทะเบียน 1–3)",
+  },
+  {
+    category_id: 2,
+    category_name: "ประเภทที่ 2 ด้านประกอบอาชีพ",
+    short_name: "ประเภท 2",
+    zone_code: "B",
+    color_hex: "#16A3B8",
+    bg_light: "#DCF4F8",
+    text_dark: "#0E6F7E",
+    reg_desk: "ฝั่งซ้าย (ลงทะเบียน 1–3)",
+  },
+  {
+    category_id: 3,
+    category_name: "ประเภทที่ 3 ด้านผลิตภัณฑ์อาหารและสิ่งแวดล้อม",
+    short_name: "ประเภท 3",
+    zone_code: "C",
+    color_hex: "#3B82F6",
+    bg_light: "#E0EEFF",
+    text_dark: "#1E55B7",
+    reg_desk: "ฝั่งซ้าย (ลงทะเบียน 1–3)",
+  },
+  {
+    category_id: 4,
+    category_name: "ประเภทที่ 4 ด้านอนุรักษ์พลังงานและเทคโนโลยี",
+    short_name: "ประเภท 4",
+    zone_code: "D",
+    color_hex: "#22A06B",
+    bg_light: "#DCF5E8",
+    text_dark: "#146B47",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+  {
+    category_id: 5,
+    category_name: "ประเภทที่ 5 ด้านพลังงานทดแทนและเกษตรอัจฉริยะ",
+    short_name: "ประเภท 5",
+    zone_code: "E",
+    color_hex: "#C4A000",
+    bg_light: "#FBF4CC",
+    text_dark: "#856B00",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+  {
+    category_id: 6,
+    category_name: "ประเภทที่ 6 ด้านนวัตกรรมและซอฟต์แวร์",
+    short_name: "ประเภท 6",
+    zone_code: "F",
+    color_hex: "#E68A2E",
+    bg_light: "#FDEBD6",
+    text_dark: "#9F5710",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+  {
+    category_id: 7,
+    category_name: "ประเภทที่ 7 ด้านความปลอดภัยและบรรเทาสาธารณภัย",
+    short_name: "ประเภท 7",
+    zone_code: "G",
+    color_hex: "#E05A47",
+    bg_light: "#FDE4E0",
+    text_dark: "#A43323",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+];
+
+export const CATEGORY_BY_ZONE: Record<ZoneCode, Category> = CATEGORIES.reduce(
+  (acc, cat) => {
+    acc[cat.zone_code] = cat;
+    return acc;
+  },
+  {} as Record<ZoneCode, Category>
+);
+
+export const CATEGORY_BY_ID: Record<number, Category> = CATEGORIES.reduce(
+  (acc, cat) => {
+    acc[cat.category_id] = cat;
+    return acc;
+  },
+  {} as Record<number, Category>
+);
+
+/**
+ * Exact 84-booth coordinates matching the Figma Building 107 Years floor plan
+ * SVG viewBox: 0 0 720 620
+ * Center vertical aisle: x = 355
+ * Middle horizontal aisle: y = 312
+ * Entrance: (355, 578)
+ */
+const COL_X = [44, 118, 166, 234, 282, 390, 438, 506, 554, 622];
+const UPPER_Y = [132, 174, 216, 258];
+const LOWER_Y = [334, 376, 418, 460, 502];
+
+interface BoothSeed {
+  id: string;
+  zone: ZoneCode;
+  col: number;
+  row: number;
+  section: "upper" | "lower";
+}
+
+const BOOTH_SEEDS: BoothSeed[] = [
+  // Upper section (40 booths)
+  { id: "A09", zone: "A", col: 0, row: 0, section: "upper" },
+  { id: "A08", zone: "A", col: 0, row: 1, section: "upper" },
+  { id: "A07", zone: "A", col: 0, row: 2, section: "upper" },
+  { id: "A06", zone: "A", col: 0, row: 3, section: "upper" },
+
+  { id: "A10", zone: "A", col: 1, row: 0, section: "upper" },
+  { id: "A11", zone: "A", col: 1, row: 1, section: "upper" },
+  { id: "A12", zone: "A", col: 1, row: 2, section: "upper" },
+  { id: "A13", zone: "A", col: 1, row: 3, section: "upper" },
+
+  { id: "B04", zone: "B", col: 2, row: 0, section: "upper" },
+  { id: "B03", zone: "B", col: 2, row: 1, section: "upper" },
+  { id: "B02", zone: "B", col: 2, row: 2, section: "upper" },
+  { id: "B01", zone: "B", col: 2, row: 3, section: "upper" },
+
+  { id: "B05", zone: "B", col: 3, row: 0, section: "upper" },
+  { id: "B06", zone: "B", col: 3, row: 1, section: "upper" },
+  { id: "B07", zone: "B", col: 3, row: 2, section: "upper" },
+  { id: "B08", zone: "B", col: 3, row: 3, section: "upper" },
+
+  { id: "C08", zone: "C", col: 4, row: 0, section: "upper" },
+  { id: "C07", zone: "C", col: 4, row: 1, section: "upper" },
+  { id: "C06", zone: "C", col: 4, row: 2, section: "upper" },
+  { id: "C05", zone: "C", col: 4, row: 3, section: "upper" },
+
+  { id: "D01", zone: "D", col: 5, row: 0, section: "upper" },
+  { id: "D02", zone: "D", col: 5, row: 1, section: "upper" },
+  { id: "D03", zone: "D", col: 5, row: 2, section: "upper" },
+  { id: "D04", zone: "D", col: 5, row: 3, section: "upper" },
+
+  { id: "D10", zone: "D", col: 6, row: 0, section: "upper" },
+  { id: "D11", zone: "D", col: 6, row: 1, section: "upper" },
+  { id: "E01", zone: "E", col: 6, row: 2, section: "upper" },
+  { id: "E02", zone: "E", col: 6, row: 3, section: "upper" },
+
+  { id: "F08", zone: "F", col: 7, row: 0, section: "upper" },
+  { id: "F07", zone: "F", col: 7, row: 1, section: "upper" },
+  { id: "F06", zone: "F", col: 7, row: 2, section: "upper" },
+  { id: "F05", zone: "F", col: 7, row: 3, section: "upper" },
+
+  { id: "F09", zone: "F", col: 8, row: 0, section: "upper" },
+  { id: "F10", zone: "F", col: 8, row: 1, section: "upper" },
+  { id: "F11", zone: "F", col: 8, row: 2, section: "upper" },
+  { id: "F12", zone: "F", col: 8, row: 3, section: "upper" },
+
+  { id: "G04", zone: "G", col: 9, row: 0, section: "upper" },
+  { id: "G03", zone: "G", col: 9, row: 1, section: "upper" },
+  { id: "G02", zone: "G", col: 9, row: 2, section: "upper" },
+  { id: "G01", zone: "G", col: 9, row: 3, section: "upper" },
+
+  // Lower section (44 booths)
+  { id: "A05", zone: "A", col: 0, row: 0, section: "lower" },
+  { id: "A04", zone: "A", col: 0, row: 1, section: "lower" },
+  { id: "A03", zone: "A", col: 0, row: 2, section: "lower" },
+  { id: "A02", zone: "A", col: 0, row: 3, section: "lower" },
+  { id: "A01", zone: "A", col: 0, row: 4, section: "lower" },
+
+  { id: "A14", zone: "A", col: 1, row: 0, section: "lower" },
+  { id: "A15", zone: "A", col: 1, row: 1, section: "lower" },
+  { id: "A16", zone: "A", col: 1, row: 2, section: "lower" },
+  { id: "A17", zone: "A", col: 1, row: 3, section: "lower" },
+  { id: "A18", zone: "A", col: 1, row: 4, section: "lower" },
+
+  { id: "A22", zone: "A", col: 2, row: 1, section: "lower" },
+  { id: "A21", zone: "A", col: 2, row: 2, section: "lower" },
+  { id: "A20", zone: "A", col: 2, row: 3, section: "lower" },
+  { id: "A19", zone: "A", col: 2, row: 4, section: "lower" },
+
+  { id: "B09", zone: "B", col: 3, row: 0, section: "lower" },
+  { id: "B10", zone: "B", col: 3, row: 1, section: "lower" },
+  { id: "B11", zone: "B", col: 3, row: 2, section: "lower" },
+
+  { id: "C04", zone: "C", col: 4, row: 0, section: "lower" },
+  { id: "C03", zone: "C", col: 4, row: 1, section: "lower" },
+  { id: "C02", zone: "C", col: 4, row: 2, section: "lower" },
+  { id: "C01", zone: "C", col: 4, row: 3, section: "lower" },
+
+  { id: "D05", zone: "D", col: 5, row: 0, section: "lower" },
+  { id: "D06", zone: "D", col: 5, row: 1, section: "lower" },
+  { id: "D07", zone: "D", col: 5, row: 2, section: "lower" },
+  { id: "D08", zone: "D", col: 5, row: 3, section: "lower" },
+  { id: "D09", zone: "D", col: 5, row: 4, section: "lower" },
+
+  { id: "E03", zone: "E", col: 6, row: 0, section: "lower" },
+  { id: "E04", zone: "E", col: 6, row: 1, section: "lower" },
+  { id: "E05", zone: "E", col: 6, row: 2, section: "lower" },
+  { id: "E06", zone: "E", col: 6, row: 3, section: "lower" },
+  { id: "E07", zone: "E", col: 6, row: 4, section: "lower" },
+
+  { id: "F04", zone: "F", col: 7, row: 0, section: "lower" },
+  { id: "F03", zone: "F", col: 7, row: 1, section: "lower" },
+  { id: "F02", zone: "F", col: 7, row: 2, section: "lower" },
+  { id: "F01", zone: "F", col: 7, row: 3, section: "lower" },
+  { id: "E08", zone: "E", col: 7, row: 4, section: "lower" },
+
+  { id: "F13", zone: "F", col: 8, row: 0, section: "lower" },
+  { id: "F14", zone: "F", col: 8, row: 1, section: "lower" },
+  { id: "F15", zone: "F", col: 8, row: 2, section: "lower" },
+  { id: "F16", zone: "F", col: 8, row: 3, section: "lower" },
+  { id: "F17", zone: "F", col: 8, row: 4, section: "lower" },
+
+  { id: "F20", zone: "F", col: 9, row: 2, section: "lower" },
+  { id: "F19", zone: "F", col: 9, row: 3, section: "lower" },
+  { id: "F18", zone: "F", col: 9, row: 4, section: "lower" },
+];
+
+function buildDirectionHint(seed: BoothSeed): string {
+  const isLeft = seed.col <= 4;
+  const sideText = isLeft ? "เลี้ยวซ้าย" : "เลี้ยวขวา";
+  const areaText =
+    seed.section === "upper"
+      ? "เดินเลยทางเดินกลางขึ้นไปทางเวที"
+      : "เดินตรงถึงทางเดินกลาง";
+  if (seed.col === 0) {
+    return `เดินตรงถึงทางเดินกลางแล้วเลี้ยวซ้ายสุดไปยังบูธ ${seed.id}`;
+  }
+  if (seed.col === 9) {
+    return `เดินตรงถึงทางเดินกลางแล้วเลี้ยวขวาสุดไปยังบูธ ${seed.id}`;
+  }
+  return `${areaText}แล้ว${sideText}ไปยังบูธ ${seed.id}`;
+}
+
+export const BOOTHS: Booth[] = BOOTH_SEEDS.map((seed) => {
+  const cat = CATEGORY_BY_ZONE[seed.zone];
+  return {
+    booth_id: seed.id,
+    category_id: cat.category_id,
+    zone_code: seed.zone,
+    pos_x: COL_X[seed.col],
+    pos_y: seed.section === "upper" ? UPPER_Y[seed.row] : LOWER_Y[seed.row],
+    status: "active",
+    section: seed.section,
+    direction_hint: buildDirectionHint(seed),
+  };
+});
+
+export const BOOTH_BY_ID: Record<string, Booth> = BOOTHS.reduce(
+  (acc, booth) => {
+    acc[booth.booth_id] = booth;
+    return acc;
+  },
+  {} as Record<string, Booth>
+);
+
+export const INITIAL_INVENTIONS: Invention[] = [
+  {
+    invention_id: 1,
+    invention_name: "เครื่องรดน้ำอัจฉริยะ",
+    description:
+      "ระบบรดน้ำต้นไม้อัตโนมัติควบคุมด้วยเซนเซอร์วัดความชื้นในดินและสั่งงานผ่านสมาร์ตโฟน ช่วยประหยัดน้ำและลดเวลาดูแลแปลงเกษตร",
+    team_name: "วิทยาลัยเทคนิคนครศรีธรรมราช",
+    image_url: "",
+    category_id: 1,
+    booth_id: "A05",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 2,
+    invention_name: "ระบบตรวจวัดฝุ่น PM2.5",
+    description:
+      "สถานีตรวจวัดคุณภาพอากาศขนาดกะทัดรัด แสดงค่าฝุ่น PM2.5 แบบเรียลไทม์พร้อมแจ้งเตือนผ่านแอปพลิเคชันเมื่อค่าเกินมาตรฐาน",
+    team_name: "วิทยาลัยเทคนิคนครศรีธรรมราช",
+    image_url: "",
+    category_id: 3,
+    booth_id: "C08",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 3,
+    invention_name: "ตู้อบแห้งพลังงานแสงอาทิตย์",
+    description:
+      "ตู้อบแห้งผลผลิตทางการเกษตรควบคุมอุณหภูมิอัตโนมัติด้วยพลังงานโซลาร์เซลล์ ช่วยยืดอายุอาหารและสะอาดปลอดภัย",
+    team_name: "วิทยาลัยเทคนิคนครศรีธรรมราช",
+    image_url: "",
+    category_id: 5,
+    booth_id: "E03",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 4,
+    invention_name: "อุปกรณ์แจ้งเตือนน้ำท่วม",
+    description:
+      "เครื่องตรวจวัดระดับน้ำอัตโนมัติด้วยคลื่นอัลตราโซนิก ส่งสัญญาณเตือนภัยฉุกเฉินและแจ้งพิกัดไปยังชุมชนล่วงหน้า",
+    team_name: "วิทยาลัยเทคนิคนครศรีธรรมราช",
+    image_url: "",
+    category_id: 7,
+    booth_id: "G02",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 5,
+    invention_name: "รถเข็นช่วยพยุงผู้สูงอายุอัจฉริยะ",
+    description:
+      "อุปกรณ์ช่วยเดินสำหรับผู้สูงอายุพร้อมระบบเบรกอัตโนมัติเมื่อตรวจพบทางลาดชัน และปุ่มขอความช่วยเหลือฉุกเฉิน",
+    team_name: "แผนกวิชาช่างไฟฟ้ากำลัง วท.นครศรีธรรมราช",
+    image_url: "",
+    category_id: 1,
+    booth_id: "A12",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 6,
+    invention_name: "เครื่องปอกเปลือกมะพร้าวอัตโนมัติ",
+    description:
+      "เครื่องจักรขนาดเล็กช่วยลดแรงงานในการปอกเปลือกมะพร้าวสำหรับเกษตรกรและผู้ประกอบการชุมชน ปลอดภัยและรวดเร็ว",
+    team_name: "แผนกวิชาช่างกลโรงงาน วท.นครศรีธรรมราช",
+    image_url: "",
+    category_id: 2,
+    booth_id: "B04",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 7,
+    invention_name: "แท่นชาร์จพลังงานแสงอาทิตย์แบบพกพา",
+    description:
+      "ชุดชาร์จแบตเตอรี่โซลาร์เซลล์ประสิทธิภาพสูงพร้อมระบบจัดการพลังงานอัจฉริยะ เหมาะสำหรับพื้นที่ห่างไกลและงานภาคสนาม",
+    team_name: "แผนกวิชาอิเล็กทรอนิกส์ วท.นครศรีธรรมราช",
+    image_url: "",
+    category_id: 4,
+    booth_id: "D03",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+  {
+    invention_id: 8,
+    invention_name: "หุ่นยนต์คัดแยกขยะรีไซเคิลด้วย AI",
+    description:
+      "ระบบคัดแยกขวดพลาสติก กระป๋อง และกระดาษอัตโนมัติโดยใช้กล้องประมวลผลภาพและแขนกลความแม่นยำสูง",
+    team_name: "แผนกวิชาเทคโนโลยีสารสนเทศ วท.นครศรีธรรมราช",
+    image_url: "",
+    category_id: 6,
+    booth_id: "F14",
+    updated_at: "2026-12-20T08:00:00Z",
+  },
+];
+
+/**
+ * Generates an SVG polyline path from Entrance (355, 576) to the target booth
+ * following the building's main center aisle and middle cross aisle.
+ */
+export function getWalkingRoutePoints(booth: Booth): string {
+  const entranceX = 355;
+  const entranceY = 568;
+  const midAisleY = 312;
+  const targetCenterX = booth.pos_x + 20;
+  const targetCenterY = booth.pos_y + 15;
+
+  // If booth is right next to center aisle (col 4 or col 5)
+  if (Math.abs(targetCenterX - entranceX) < 60) {
+    return `${entranceX},${entranceY} ${entranceX},${targetCenterY} ${targetCenterX},${targetCenterY}`;
+  }
+
+  // Go up center aisle to middle cross aisle, turn horizontally toward booth column, then enter booth
+  return `${entranceX},${entranceY} ${entranceX},${midAisleY} ${targetCenterX},${midAisleY} ${targetCenterX},${targetCenterY}`;
+}
