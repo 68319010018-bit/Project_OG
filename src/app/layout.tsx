@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   description:
     "ระบบจัดหาสิ่งประดิษฐ์และแผนผังนำทาง 84 บูธ 7 ประเภท อาคาร 107 ปี วิทยาลัยเทคนิคนครศรีธรรมราช",
   manifest: "/manifest.json",
+  icons: {
+    icon: "/college-logo.jpg",
+    shortcut: "/college-logo.jpg",
+    apple: "/college-logo.jpg",
+  },
 };
 
 export const viewport: Viewport = {
