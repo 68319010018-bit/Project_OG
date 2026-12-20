@@ -13,6 +13,7 @@ import {
   Search,
   CheckCircle2,
   X,
+  KeyRound,
 } from "lucide-react";
 import {
   fetchAllExhibitionData,
@@ -23,13 +24,37 @@ import {
 import { BOOTHS, CATEGORIES, INITIAL_INVENTIONS } from "@/data/mockData";
 import { Booth, Category, Invention } from "@/types/database";
 
-const ADMIN_SESSION_KEY = "project_og_admin_session";
+const ADMIN_SESSION_KEY = "project_og_admin_session_v2";
+const LOCAL_ADMIN_CREDS_KEY = "project_og_local_admin_creds_v1";
+
+interface LoggedInAdmin {
+  admin_id: number;
+  username: string;
+  full_name: string;
+}
+
+function getLocalAdminCreds(): { username: string; password: string } {
+  if (typeof window === "undefined") {
+    return { username: "admin", password: "admin1234" };
+  }
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ADMIN_CREDS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed.username && parsed.password) return parsed;
+    }
+  } catch {
+    // fallback
+  }
+  return { username: "admin", password: "admin1234" };
+}
 
 export default function AdminPage() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [currentAdmin, setCurrentAdmin] = useState<LoggedInAdmin | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
 
   const [categories, setCategories] = useState<Category[]>(CATEGORIES);
   const [booths, setBooths] = useState<Booth[]>(BOOTHS);
@@ -38,7 +63,7 @@ export default function AdminPage() {
   const [search, setSearch] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
 
-  // Modal form state
+  // Invention Modal form state
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formName, setFormName] = useState("");
@@ -48,10 +73,26 @@ export default function AdminPage() {
   const [formImageUrl, setFormImageUrl] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Account settings modal state (Change Username & Password)
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState("");
+  const [newUsernameInput, setNewUsernameInput] = useState("");
+  const [newPasswordInput, setNewPasswordInput] = useState("");
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
+  const [accountError, setAccountError] = useState("");
+  const [savingAccount, setSavingAccount] = useState(false);
+
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const saved = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
-      if (saved === "1") setIsLoggedIn(true);
+      try {
+        const saved = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved) as LoggedInAdmin;
+          if (parsed?.username) setCurrentAdmin(parsed);
+        }
+      } catch {
+        // ignore invalid session
+      }
     }
     fetchAllExhibitionData().then((res) => {
       setCategories(res.categories);
@@ -90,26 +131,199 @@ export default function AdminPage() {
 
   const showToast = (msg: string) => {
     setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(""), 3000);
+    setTimeout(() => setStatusMessage(""), 3500);
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (username.trim() === "admin" && password === "admin1234") {
-      setIsLoggedIn(true);
-      setLoginError("");
-      if (typeof window !== "undefined") {
-        window.sessionStorage.setItem(ADMIN_SESSION_KEY, "1");
+    setLoginError("");
+    setLoggingIn(true);
+
+    const trimmedUser = username.trim();
+
+    try {
+      if (supabase && isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from("admins")
+          .select("admin_id, username, full_name")
+          .eq("username", trimmedUser)
+          .eq("password_hash", password)
+          .maybeSingle();
+
+        if (!error && data) {
+          const loggedIn: LoggedInAdmin = {
+            admin_id: data.admin_id,
+            username: data.username,
+            full_name: data.full_name,
+          };
+          setCurrentAdmin(loggedIn);
+          window.sessionStorage.setItem(
+            ADMIN_SESSION_KEY,
+            JSON.stringify(loggedIn)
+          );
+          setPassword("");
+          return;
+        }
+
+        if (error) {
+          // Fallback only if admins RLS policy isn't set yet
+          const localCreds = getLocalAdminCreds();
+          if (
+            trimmedUser === localCreds.username &&
+            password === localCreds.password
+          ) {
+            const loggedIn: LoggedInAdmin = {
+              admin_id: 1,
+              username: trimmedUser,
+              full_name: "ผู้ดูแลระบบ",
+            };
+            setCurrentAdmin(loggedIn);
+            window.sessionStorage.setItem(
+              ADMIN_SESSION_KEY,
+              JSON.stringify(loggedIn)
+            );
+            setPassword("");
+            return;
+          }
+        }
+
+        setLoginError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+        return;
       }
-    } else {
-      setLoginError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (ทดลองใช้ admin / admin1234)");
+
+      // Offline / Demo mode
+      const localCreds = getLocalAdminCreds();
+      if (
+        trimmedUser === localCreds.username &&
+        password === localCreds.password
+      ) {
+        const loggedIn: LoggedInAdmin = {
+          admin_id: 1,
+          username: trimmedUser,
+          full_name: "ผู้ดูแลระบบ",
+        };
+        setCurrentAdmin(loggedIn);
+        window.sessionStorage.setItem(
+          ADMIN_SESSION_KEY,
+          JSON.stringify(loggedIn)
+        );
+        setPassword("");
+      } else {
+        setLoginError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+      }
+    } finally {
+      setLoggingIn(false);
     }
   };
 
   const handleLogout = () => {
-    setIsLoggedIn(false);
+    setCurrentAdmin(null);
     if (typeof window !== "undefined") {
       window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    }
+  };
+
+  const openAccountModal = () => {
+    setCurrentPasswordInput("");
+    setNewUsernameInput(currentAdmin?.username || "");
+    setNewPasswordInput("");
+    setConfirmPasswordInput("");
+    setAccountError("");
+    setIsAccountModalOpen(true);
+  };
+
+  const handleUpdateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentAdmin) return;
+    setAccountError("");
+
+    const trimmedNewUser = newUsernameInput.trim();
+    if (!trimmedNewUser) {
+      setAccountError("กรุณากรอกชื่อผู้ใช้ใหม่");
+      return;
+    }
+    if (newPasswordInput.length < 4) {
+      setAccountError("รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร");
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setAccountError("รหัสผ่านใหม่และยืนยันรหัสผ่านไม่ตรงกัน");
+      return;
+    }
+
+    setSavingAccount(true);
+    try {
+      if (supabase && isSupabaseConfigured) {
+        // Verify current password against Supabase admins table
+        const { data: verifyData, error: verifyError } = await supabase
+          .from("admins")
+          .select("admin_id")
+          .eq("admin_id", currentAdmin.admin_id)
+          .eq("password_hash", currentPasswordInput)
+          .maybeSingle();
+
+        if (verifyError) {
+          setAccountError(
+            "ไม่สามารถเข้าถึงตาราง admins ได้ กรุณารัน Policy ใน Supabase SQL Editor ก่อน"
+          );
+          return;
+        }
+        if (!verifyData) {
+          setAccountError("รหัสผ่านเดิมไม่ถูกต้อง");
+          return;
+        }
+
+        const { error: updateError } = await supabase
+          .from("admins")
+          .update({
+            username: trimmedNewUser,
+            password_hash: newPasswordInput,
+          })
+          .eq("admin_id", currentAdmin.admin_id);
+
+        if (updateError) {
+          setAccountError("บันทึกไม่สำเร็จ ชื่อผู้ใช้นี้อาจถูกใช้งานแล้ว");
+          return;
+        }
+
+        const updatedAdmin: LoggedInAdmin = {
+          ...currentAdmin,
+          username: trimmedNewUser,
+        };
+        setCurrentAdmin(updatedAdmin);
+        window.sessionStorage.setItem(
+          ADMIN_SESSION_KEY,
+          JSON.stringify(updatedAdmin)
+        );
+        setIsAccountModalOpen(false);
+        showToast("เปลี่ยนชื่อผู้ใช้และรหัสผ่านบน Supabase เรียบร้อยแล้ว");
+      } else {
+        const localCreds = getLocalAdminCreds();
+        if (currentPasswordInput !== localCreds.password) {
+          setAccountError("รหัสผ่านเดิมไม่ถูกต้อง");
+          return;
+        }
+        window.localStorage.setItem(
+          LOCAL_ADMIN_CREDS_KEY,
+          JSON.stringify({
+            username: trimmedNewUser,
+            password: newPasswordInput,
+          })
+        );
+        const updatedAdmin: LoggedInAdmin = {
+          ...currentAdmin,
+          username: trimmedNewUser,
+        };
+        setCurrentAdmin(updatedAdmin);
+        window.sessionStorage.setItem(
+          ADMIN_SESSION_KEY,
+          JSON.stringify(updatedAdmin)
+        );
+        setIsAccountModalOpen(false);
+        showToast("เปลี่ยนชื่อผู้ใช้และรหัสผ่านเรียบร้อยแล้ว");
+      }
+    } finally {
+      setSavingAccount(false);
     }
   };
 
@@ -153,6 +367,7 @@ export default function AdminPage() {
               category_id: categoryId,
               description: formDesc.trim(),
               image_url: formImageUrl.trim(),
+              updated_by: currentAdmin?.admin_id || null,
               updated_at: new Date().toISOString(),
             })
             .eq("invention_id", editingId)
@@ -175,6 +390,7 @@ export default function AdminPage() {
               category_id: categoryId,
               description: formDesc.trim(),
               image_url: formImageUrl.trim(),
+              updated_by: currentAdmin?.admin_id || null,
             })
             .select()
             .single();
@@ -185,7 +401,6 @@ export default function AdminPage() {
           }
         }
       } else {
-        // Local demo mode (persists in localStorage)
         let updated: Invention[];
         if (editingId !== null) {
           updated = inventions.map((item) =>
@@ -250,7 +465,7 @@ export default function AdminPage() {
   };
 
   // ================= LOGIN VIEW =================
-  if (!isLoggedIn) {
+  if (!currentAdmin) {
     return (
       <div className="min-h-screen bg-cream-100 dark:bg-[#151311] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 shadow-lg p-6 sm:p-8 space-y-6">
@@ -275,7 +490,8 @@ export default function AdminPage() {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
+                placeholder="กรอกชื่อผู้ใช้"
+                autoComplete="username"
                 required
                 className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
               />
@@ -289,7 +505,8 @@ export default function AdminPage() {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="กรอกรหัสผ่าน"
+                autoComplete="current-password"
                 required
                 className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
               />
@@ -303,18 +520,14 @@ export default function AdminPage() {
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm shadow-sm transition"
+              disabled={loggingIn}
+              className="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm shadow-sm transition disabled:opacity-50"
             >
-              เข้าสู่ระบบแอดมิน
+              {loggingIn ? "กำลังตรวจสอบ..." : "เข้าสู่ระบบแอดมิน"}
             </button>
           </form>
 
-          <div className="rounded-xl bg-cream-50 dark:bg-stone-900/70 border border-cream-200 dark:border-stone-800 p-3 text-center text-xs text-stone-500 dark:text-stone-400">
-            บัญชีเริ่มต้นสำหรับทดสอบ: <strong className="text-stone-700 dark:text-stone-200">admin</strong> /{" "}
-            <strong className="text-stone-700 dark:text-stone-200">admin1234</strong>
-          </div>
-
-          <div className="text-center">
+          <div className="text-center pt-1">
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-600 hover:underline"
@@ -346,18 +559,26 @@ export default function AdminPage() {
                 จัดการสิ่งประดิษฐ์ (Admin Panel)
               </h1>
               <p className="text-xs text-amber-100/90">
-                อาคาร 107 ปี • วิทยาลัยเทคนิคนครศรีธรรมราช
+                ผู้ใช้: {currentAdmin.username} • อาคาร 107 ปี
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-3 py-1 rounded-full text-xs font-medium bg-white/15 border border-white/20 flex items-center gap-1.5">
               <Database className="w-3.5 h-3.5" />
               {isSupabaseConfigured && source === "supabase"
                 ? "เชื่อมต่อ Supabase แล้ว"
                 : "โหมดทดลอง (Local)"}
             </span>
+            <button
+              type="button"
+              onClick={openAccountModal}
+              className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              เปลี่ยนรหัสผ่าน
+            </button>
             <button
               type="button"
               onClick={handleLogout}
@@ -499,7 +720,7 @@ export default function AdminPage() {
         </div>
       </main>
 
-      {/* Add/Edit Modal */}
+      {/* Add/Edit Invention Modal */}
       {isFormOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
@@ -610,6 +831,118 @@ export default function AdminPage() {
                   className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold disabled:opacity-50"
                 >
                   {saving ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Account Settings Modal (Change Username & Password) */}
+      {isAccountModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsAccountModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-cream-200 dark:border-stone-800">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-brand-600" />
+                <h2 className="font-bold text-base">
+                  เปลี่ยนชื่อผู้ใช้และรหัสผ่าน
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAccountModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-cream-100 dark:bg-stone-800 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateAccount} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  รหัสผ่านเดิม *
+                </label>
+                <input
+                  type="password"
+                  value={currentPasswordInput}
+                  onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                  required
+                  placeholder="กรอกรหัสผ่านปัจจุบัน"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  ชื่อผู้ใช้ใหม่ (Username) *
+                </label>
+                <input
+                  type="text"
+                  value={newUsernameInput}
+                  onChange={(e) => setNewUsernameInput(e.target.value)}
+                  required
+                  placeholder="กรอกชื่อผู้ใช้ใหม่"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  รหัสผ่านใหม่ *
+                </label>
+                <input
+                  type="password"
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  required
+                  minLength={4}
+                  placeholder="อย่างน้อย 4 ตัวอักษร"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  ยืนยันรหัสผ่านใหม่ *
+                </label>
+                <input
+                  type="password"
+                  value={confirmPasswordInput}
+                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                  required
+                  minLength={4}
+                  placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
+                />
+              </div>
+
+              {accountError && (
+                <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+                  {accountError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAccountModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-xs font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAccount}
+                  className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {savingAccount ? "กำลังบันทึก..." : "บันทึกการเปลี่ยนแปลง"}
                 </button>
               </div>
             </form>
