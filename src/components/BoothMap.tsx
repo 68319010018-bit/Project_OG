@@ -160,11 +160,9 @@ export default function BoothMap({
     if ((e.target as HTMLElement).closest("button")) return;
 
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    e.currentTarget.setPointerCapture(e.pointerId);
 
     if (activePointersRef.current.size === 1) {
       hasDraggedRef.current = false;
-      setIsDragging(true);
       dragStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -180,6 +178,7 @@ export default function BoothMap({
       };
       dragStartRef.current = null;
       hasDraggedRef.current = true;
+      setIsDragging(true);
     }
   };
 
@@ -198,27 +197,42 @@ export default function BoothMap({
       return;
     }
 
-    // Drag-to-pan with 1 finger / mouse
+    // Drag-to-pan with 1 finger / mouse (only capture once actually dragging while zoomed)
     if (activePointersRef.current.size === 1 && dragStartRef.current) {
       const dx = e.clientX - dragStartRef.current.x;
       const dy = e.clientY - dragStartRef.current.y;
       if (Math.hypot(dx, dy) > 5) {
         hasDraggedRef.current = true;
-      }
-      if (zoom > 1) {
-        setPan(
-          clampPan(
-            dragStartRef.current.panX + dx,
-            dragStartRef.current.panY + dy,
-            zoom
-          )
-        );
+        if (zoom > 1) {
+          if (!isDragging) {
+            setIsDragging(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore if pointer cannot be captured
+            }
+          }
+          setPan(
+            clampPan(
+              dragStartRef.current.panX + dx,
+              dragStartRef.current.panY + dy,
+              zoom
+            )
+          );
+        }
       }
     }
   };
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     activePointersRef.current.delete(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
     if (activePointersRef.current.size < 2) {
       pinchStartRef.current = null;
     }
@@ -435,8 +449,8 @@ export default function BoothMap({
                       rx="8"
                       fill="none"
                       stroke={style.active}
-                      strokeWidth="2"
-                      opacity="0.55"
+                      strokeWidth="2.5"
+                      className="animate-booth-glow"
                     />
                   )}
                   <text
