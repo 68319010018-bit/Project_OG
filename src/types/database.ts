@@ -4,6 +4,7 @@ export interface Category {
   category_id: number;
   category_name: string;
   short_name: string;
+  icon: string;
   zone_code: ZoneCode;
   color_hex: string;
   bg_light: string;
