@@ -69,6 +69,7 @@ export default function AdminPage() {
   const [formName, setFormName] = useState("");
   const [formTeam, setFormTeam] = useState("วิทยาลัยเทคนิคนครศรีธรรมราช");
   const [formBoothId, setFormBoothId] = useState("A01");
+  const [formCategoryId, setFormCategoryId] = useState<number>(1);
   const [formDesc, setFormDesc] = useState("");
   const [formImageUrl, setFormImageUrl] = useState("");
   const [saving, setSaving] = useState(false);
@@ -332,6 +333,7 @@ export default function AdminPage() {
     setFormName("");
     setFormTeam("วิทยาลัยเทคนิคนครศรีธรรมราช");
     setFormBoothId(booths[0]?.booth_id || "A01");
+    setFormCategoryId(categories[0]?.category_id || 1);
     setFormDesc("");
     setFormImageUrl("");
     setIsFormOpen(true);
@@ -342,6 +344,7 @@ export default function AdminPage() {
     setFormName(inv.invention_name);
     setFormTeam(inv.team_name);
     setFormBoothId(inv.booth_id);
+    setFormCategoryId(inv.category_id);
     setFormDesc(inv.description);
     setFormImageUrl(inv.image_url || "");
     setIsFormOpen(true);
@@ -352,8 +355,7 @@ export default function AdminPage() {
     if (!formName.trim()) return;
     setSaving(true);
 
-    const selectedBooth = boothMap[formBoothId] || booths[0];
-    const categoryId = selectedBooth.category_id;
+    const categoryId = Number(formCategoryId);
 
     try {
       if (supabase && source === "supabase") {
@@ -658,7 +660,7 @@ export default function AdminPage() {
                 <tr>
                   <th className="py-3 px-4">บูธ</th>
                   <th className="py-3 px-4">ชื่อสิ่งประดิษฐ์</th>
-                  <th className="py-3 px-4 hidden md:table-cell">ประเภท / โซน</th>
+                  <th className="py-3 px-4 hidden md:table-cell">หมวดหมู่สิ่งประดิษฐ์</th>
                   <th className="py-3 px-4 hidden sm:table-cell">ทีม/สถานศึกษา</th>
                   <th className="py-3 px-4 text-right">จัดการ</th>
                 </tr>
@@ -686,7 +688,7 @@ export default function AdminPage() {
                         {inv.invention_name}
                       </td>
                       <td className="py-3 px-4 hidden md:table-cell text-xs text-stone-600 dark:text-stone-400">
-                        {cat.short_name} (โซน {cat.zone_code})
+                        {cat.icon} {cat.category_name}
                       </td>
                       <td className="py-3 px-4 hidden sm:table-cell text-xs text-stone-600 dark:text-stone-400">
                         {inv.team_name}
@@ -763,7 +765,7 @@ export default function AdminPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    รหัสบูธ (ระบบผูกโซน/ประเภทให้อัตโนมัติ) *
+                    รหัสบูธ *
                   </label>
                   <select
                     value={formBoothId}
@@ -780,15 +782,32 @@ export default function AdminPage() {
 
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    ทีม / สถานศึกษา
+                    หมวดหมู่สิ่งประดิษฐ์ *
                   </label>
-                  <input
-                    type="text"
-                    value={formTeam}
-                    onChange={(e) => setFormTeam(e.target.value)}
+                  <select
+                    value={formCategoryId}
+                    onChange={(e) => setFormCategoryId(Number(e.target.value))}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
-                  />
+                  >
+                    {categories.map((c) => (
+                      <option key={c.category_id} value={c.category_id}>
+                        {c.icon} {c.category_name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  ทีม / สถานศึกษา
+                </label>
+                <input
+                  type="text"
+                  value={formTeam}
+                  onChange={(e) => setFormTeam(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-cream-50 dark:bg-stone-900 border border-cream-200 dark:border-stone-700 text-sm focus:outline-none focus:border-brand-600"
+                />
               </div>
 
               <div>
