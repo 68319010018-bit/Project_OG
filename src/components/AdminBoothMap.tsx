@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
+  Minus,
+  Maximize2,
+  Hand,
   Pencil,
   Trash2,
   QrCode,
@@ -41,6 +44,8 @@ const ZONE_COLOR: Record<
 };
 
 const ALL_ZONES: ZoneCode[] = ["A", "B", "C", "D", "E", "F", "G"];
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 2.4;
 
 export default function AdminBoothMap({
   booths,
@@ -52,6 +57,8 @@ export default function AdminBoothMap({
   onOpenBoothQr,
 }: AdminBoothMapProps) {
   const mapCardRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
   const [selectedBoothId, setSelectedBoothId] = useState<string>("A05");
   const [popoverBoothId, setPopoverBoothId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "OCCUPIED" | "EMPTY">(
@@ -59,6 +66,162 @@ export default function AdminBoothMap({
   );
   const [zoneFilter, setZoneFilter] = useState<ZoneCode | "ALL">("ALL");
   const [hoveredBoothId, setHoveredBoothId] = useState<string | null>(null);
+
+  // Pan & Zoom state
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const dragStartRef = useRef<{
+    x: number;
+    y: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
+  const pinchStartRef = useRef<{ distance: number; zoom: number } | null>(null);
+  const hasDraggedRef = useRef(false);
+
+  const clampPan = useCallback(
+    (nextX: number, nextY: number, currentZoom: number) => {
+      const el = viewportRef.current;
+      if (!el || currentZoom <= 1) {
+        return { x: 0, y: 0 };
+      }
+      const maxOffsetX = (el.clientWidth * (currentZoom - 1)) / 2 + 40;
+      const maxOffsetY = (el.clientHeight * (currentZoom - 1)) / 2 + 40;
+      return {
+        x: Math.max(-maxOffsetX, Math.min(maxOffsetX, nextX)),
+        y: Math.max(-maxOffsetY, Math.min(maxOffsetY, nextY)),
+      };
+    },
+    []
+  );
+
+  const updateZoom = useCallback(
+    (targetZoom: number) => {
+      const clamped = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, +targetZoom.toFixed(2))
+      );
+      setZoom(clamped);
+      setPan((prev) => clampPan(prev.x, prev.y, clamped));
+    },
+    [clampPan]
+  );
+
+  const handleZoomIn = () => updateZoom(zoom + 0.3);
+  const handleZoomOut = () => updateZoom(zoom - 0.3);
+  const handleResetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && zoom <= 1) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.18 : -0.18;
+      updateZoom(zoom + delta);
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [zoom, updateZoom]);
+
+  const getDistance = (
+    p1: { x: number; y: number },
+    p2: { x: number; y: number }
+  ) => Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 1) {
+      hasDraggedRef.current = false;
+      dragStartRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        panX: pan.x,
+        panY: pan.y,
+      };
+      pinchStartRef.current = null;
+    } else if (activePointersRef.current.size === 2) {
+      const pts = Array.from(activePointersRef.current.values());
+      pinchStartRef.current = {
+        distance: getDistance(pts[0], pts[1]),
+        zoom,
+      };
+      dragStartRef.current = null;
+      hasDraggedRef.current = true;
+      setIsDragging(true);
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = getDistance(pts[0], pts[1]);
+      if (pinchStartRef.current.distance > 0) {
+        const scale = dist / pinchStartRef.current.distance;
+        updateZoom(pinchStartRef.current.zoom * scale);
+      }
+      return;
+    }
+
+    if (activePointersRef.current.size === 1 && dragStartRef.current) {
+      const dx = e.clientX - dragStartRef.current.x;
+      const dy = e.clientY - dragStartRef.current.y;
+      if (Math.hypot(dx, dy) > 5) {
+        hasDraggedRef.current = true;
+        if (zoom > 1) {
+          if (!isDragging) {
+            setIsDragging(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+          }
+          setPan(
+            clampPan(
+              dragStartRef.current.panX + dx,
+              dragStartRef.current.panY + dy,
+              zoom
+            )
+          );
+        }
+      }
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (activePointersRef.current.size === 0) {
+      setIsDragging(false);
+      dragStartRef.current = null;
+    }
+  };
 
   const inventionByBooth = useMemo(() => {
     const map: Record<string, Invention> = {};
@@ -125,9 +288,11 @@ export default function AdminBoothMap({
     boothId: string,
     shouldScrollToMap = false
   ) => {
+    if (!shouldScrollToMap && hasDraggedRef.current) return;
     setSelectedBoothId(boothId);
     setPopoverBoothId(boothId);
     if (shouldScrollToMap && mapCardRef.current) {
+      handleResetView();
       mapCardRef.current.scrollIntoView({
         behavior: "smooth",
         block: "center",
@@ -135,14 +300,17 @@ export default function AdminBoothMap({
     }
   };
 
-  // Compute smart popover position (%) so it NEVER covers the booth and NEVER clips off edges
+  // Smart popover position when at 100% zoom; docks cleanly at bottom-center when zoomed in or on small phones
   const popoverPos = useMemo(() => {
     if (!popoverBooth) return null;
+    if (zoom > 1.05) {
+      return { dockedBottom: true as const };
+    }
+
     const boothCenterX = ((popoverBooth.pos_x + 20) / 706) * 100;
     const boothTopY = (popoverBooth.pos_y / 610) * 100;
     const boothBottomY = ((popoverBooth.pos_y + 30) / 610) * 100;
 
-    // Horizontal: open inward when near left or right edge
     let translateX = "-50%";
     let leftPct = boothCenterX;
     if (boothCenterX > 65) {
@@ -153,22 +321,22 @@ export default function AdminBoothMap({
       leftPct = Math.max(3, (popoverBooth.pos_x / 706) * 100);
     }
 
-    // Vertical: open above the booth unless near top edge, then open below
     const showBelow = boothTopY < 26;
     const topPct = showBelow ? boothBottomY : boothTopY;
     const translateY = showBelow ? "10px" : "calc(-100% - 10px)";
 
     return {
+      dockedBottom: false as const,
       left: `${leftPct}%`,
       top: `${topPct}%`,
       transform: `translate(${translateX}, ${translateY})`,
     };
-  }, [popoverBooth]);
+  }, [popoverBooth, zoom]);
 
   return (
     <div className="space-y-4">
-      {/* Zone Occupancy Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+      {/* Zone Occupancy Summary Strip: Horizontal scroll on Mobile, 7-col grid on Desktop */}
+      <div className="flex sm:grid sm:grid-cols-4 lg:grid-cols-7 gap-2 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1">
         {zoneSummary.map((z) => {
           const c = ZONE_COLOR[z.zone];
           const active = zoneFilter === z.zone;
@@ -179,7 +347,7 @@ export default function AdminBoothMap({
               onClick={() =>
                 setZoneFilter((prev) => (prev === z.zone ? "ALL" : z.zone))
               }
-              className={`rounded-xl p-2.5 text-left border transition-all active:scale-95 ${
+              className={`min-w-[104px] sm:min-w-0 shrink-0 rounded-xl p-2.5 text-left border transition-all active:scale-95 ${
                 active
                   ? "bg-white dark:bg-stone-800 shadow-md ring-2"
                   : "bg-white/90 dark:bg-[#221f1c] border-cream-200 dark:border-stone-800 hover:border-stone-400"
@@ -190,10 +358,10 @@ export default function AdminBoothMap({
                   : undefined
               }
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-1">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-stone-800 dark:text-stone-100">
                   <span
-                    className="w-2.5 h-2.5 rounded-full"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: c.solid }}
                   />
                   โซน {z.zone}
@@ -212,7 +380,7 @@ export default function AdminBoothMap({
 
       {/* Main Map + Detailed Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left: Detailed 84-booth Admin Map */}
+        {/* Left: Detailed 84-booth Admin Map with Zoom & Drag-to-Pan */}
         <div
           ref={mapCardRef}
           className="xl:col-span-8 bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm"
@@ -223,7 +391,7 @@ export default function AdminBoothMap({
                 แผนผังควบคุมบูธทั้งหมด (Admin Map)
               </h2>
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                สีเข้ม = มีสิ่งประดิษฐ์แล้ว • เส้นประ = บูธว่าง (คลิก 1 ครั้งเพื่อดูและจัดการทันที)
+                สีเข้ม = มีสิ่งประดิษฐ์แล้ว • เส้นประ = บูธว่าง (ซูม/ลาก และคลิกจัดการได้ทันที)
               </p>
             </div>
 
@@ -265,8 +433,42 @@ export default function AdminBoothMap({
             </div>
           </div>
 
-          {/* Map Canvas */}
-          <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 p-2 sm:p-3 map-dot-grid overflow-hidden">
+          {/* Map Canvas with Pan & Zoom */}
+          <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 map-dot-grid overflow-hidden">
+            {/* Zoom Controls top-right */}
+            <div className="absolute top-3 right-3 z-20 flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                aria-label="ซูมเข้า"
+                title="ซูมเข้า"
+                className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+              <span className="px-1.5 py-0.5 rounded-md bg-white/90 dark:bg-stone-800/90 border border-cream-200 dark:border-stone-700 text-[10px] font-bold text-stone-600 dark:text-stone-300 shadow-sm select-none">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                aria-label="ซูมออก"
+                title="ซูมออก"
+                className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleResetView}
+                aria-label="รีเซ็ตมุมมอง"
+                title="รีเซ็ตมุมมอง"
+                className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
             {/* Hover Tooltip */}
             {hoveredBooth && hoveredBooth.booth_id !== popoverBoothId && (
               <div className="pointer-events-none hidden sm:flex absolute top-3 left-3 z-20 items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-900/90 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold shadow-lg animate-menu-pop max-w-[300px]">
@@ -288,16 +490,32 @@ export default function AdminBoothMap({
               </div>
             )}
 
-            {/* Floating Quick Action Popover directly above/below the clicked booth */}
+            {/* Pan/Zoom hint */}
+            <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-stone-900/80 border border-cream-200/80 dark:border-stone-700/80 text-[10px] font-medium text-stone-500 dark:text-stone-400 backdrop-blur-sm">
+              <Hand className="w-3 h-3 shrink-0" />
+              <span>
+                {zoom > 1 ? "ลากเพื่อเลื่อนดูแผนผัง" : "กด +/- หรือถ่าง 2 นิ้วเพื่อซูม"}
+              </span>
+            </div>
+
+            {/* Floating Quick Action Popover */}
             {popoverBooth && popoverPos && (
               <div
                 key={`pop-${popoverBooth.booth_id}`}
-                style={{
-                  left: popoverPos.left,
-                  top: popoverPos.top,
-                  transform: popoverPos.transform,
-                }}
-                className="absolute z-30 w-56 sm:w-64"
+                style={
+                  popoverPos.dockedBottom
+                    ? undefined
+                    : {
+                        left: popoverPos.left,
+                        top: popoverPos.top,
+                        transform: popoverPos.transform,
+                      }
+                }
+                className={
+                  popoverPos.dockedBottom
+                    ? "absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-xs"
+                    : "absolute z-30 w-56 sm:w-64"
+                }
               >
                 <div className="rounded-2xl bg-white/95 dark:bg-[#231d19]/95 backdrop-blur-md border border-cream-200 dark:border-stone-700 shadow-2xl p-3 space-y-2.5 animate-menu-pop">
                   <div className="flex items-start justify-between gap-2">
@@ -383,199 +601,230 @@ export default function AdminBoothMap({
               </div>
             )}
 
-            <svg
-              viewBox="0 0 706 610"
-              className="w-full h-auto select-none"
-              role="img"
-              aria-label="แผนผังควบคุมบูธสำหรับแอดมิน"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setPopoverBoothId(null);
-              }}
+            {/* Smooth Pan & Zoom Viewport */}
+            <div
+              ref={viewportRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUpOrCancel}
+              onPointerCancel={handlePointerUpOrCancel}
+              className={`relative overflow-hidden p-2 sm:p-3 touch-none select-none ${
+                zoom > 1
+                  ? isDragging
+                    ? "cursor-grabbing"
+                    : "cursor-grab"
+                  : "cursor-default"
+              }`}
             >
-              {/* Stage */}
-              <rect
-                x="253"
-                y="18"
-                width="200"
-                height="34"
-                rx="10"
-                className="fill-[#4B392B] dark:fill-[#5E4938]"
-              />
-              <text
-                x="353"
-                y="40"
-                textAnchor="middle"
-                className="fill-white text-[14px] font-semibold"
+              <div
+                className="mx-auto will-change-transform"
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                  transformOrigin: "center center",
+                  transition: isDragging ? "none" : "transform 160ms ease-out",
+                }}
               >
-                เวที
-              </text>
-
-              <rect
-                x="220"
-                y="62"
-                width="266"
-                height="20"
-                rx="6"
-                className="fill-[#E7D4BA] dark:fill-[#493D30]"
-              />
-              <text
-                x="353"
-                y="76"
-                textAnchor="middle"
-                className="fill-[#6B5034] dark:fill-[#E5CFAF] text-[11px] font-medium"
-              >
-                ที่นั่งรับรอง
-              </text>
-
-              <rect
-                x="160"
-                y="90"
-                width="386"
-                height="20"
-                rx="6"
-                className="fill-[#ECE7DE] dark:fill-[#332E29]"
-              />
-              <text
-                x="353"
-                y="104"
-                textAnchor="middle"
-                className="fill-[#746A5E] dark:fill-[#BFB6AA] text-[10.5px] font-medium"
-              >
-                ที่นั่งพิธีเปิด • 50 ที่นั่ง
-              </text>
-
-              {/* Selected Booth Radar Ripple */}
-              {selectedBooth && (
-                <circle
-                  key={`admin-radar-${selectedBooth.booth_id}`}
-                  cx={selectedBooth.pos_x + 20}
-                  cy={selectedBooth.pos_y + 15}
-                  r="18"
-                  fill="none"
-                  stroke={ZONE_COLOR[selectedBooth.zone_code].solid}
-                  strokeWidth="3"
-                  className="animate-radar-ripple pointer-events-none"
-                />
-              )}
-
-              {/* All 84 Booths */}
-              {booths.map((booth) => {
-                const inv = inventionByBooth[booth.booth_id];
-                const isOccupied = Boolean(inv);
-                const isSelected = booth.booth_id === selectedBoothId;
-                const zoneMatch =
-                  zoneFilter === "ALL" || booth.zone_code === zoneFilter;
-                const statusMatch =
-                  statusFilter === "ALL" ||
-                  (statusFilter === "OCCUPIED" && isOccupied) ||
-                  (statusFilter === "EMPTY" && !isOccupied);
-                const dimmed = (!zoneMatch || !statusMatch) && !isSelected;
-                const col = ZONE_COLOR[booth.zone_code];
-
-                return (
-                  <g
-                    key={booth.booth_id}
-                    onClick={() => handleSelectBoothWithPopover(booth.booth_id)}
-                    onMouseEnter={() => setHoveredBoothId(booth.booth_id)}
-                    onMouseLeave={() =>
-                      setHoveredBoothId((prev) =>
-                        prev === booth.booth_id ? null : prev
-                      )
+                <svg
+                  viewBox="0 0 706 610"
+                  className="w-full h-auto select-none"
+                  role="img"
+                  aria-label="แผนผังควบคุมบูธสำหรับแอดมิน"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget && !hasDraggedRef.current) {
+                      setPopoverBoothId(null);
                     }
-                    className="cursor-pointer transition-opacity duration-150"
-                    style={{ opacity: dimmed ? 0.18 : 1 }}
+                  }}
+                >
+                  {/* Stage */}
+                  <rect
+                    x="253"
+                    y="18"
+                    width="200"
+                    height="34"
+                    rx="10"
+                    className="fill-[#4B392B] dark:fill-[#5E4938]"
+                  />
+                  <text
+                    x="353"
+                    y="40"
+                    textAnchor="middle"
+                    className="fill-white text-[14px] font-semibold"
                   >
-                    <rect
-                      x={booth.pos_x}
-                      y={booth.pos_y}
-                      width="40"
-                      height="30"
-                      rx="6"
-                      fill={isOccupied ? col.solid : col.soft}
-                      stroke={isSelected ? "#111827" : col.border}
-                      strokeWidth={isSelected ? "2.8" : isOccupied ? "0" : "1.5"}
-                      strokeDasharray={
-                        isOccupied || isSelected ? undefined : "4 2.5"
-                      }
-                      className="transition-all duration-150 hover:brightness-95"
+                    เวที
+                  </text>
+
+                  <rect
+                    x="220"
+                    y="62"
+                    width="266"
+                    height="20"
+                    rx="6"
+                    className="fill-[#E7D4BA] dark:fill-[#493D30]"
+                  />
+                  <text
+                    x="353"
+                    y="76"
+                    textAnchor="middle"
+                    className="fill-[#6B5034] dark:fill-[#E5CFAF] text-[11px] font-medium"
+                  >
+                    ที่นั่งรับรอง
+                  </text>
+
+                  <rect
+                    x="160"
+                    y="90"
+                    width="386"
+                    height="20"
+                    rx="6"
+                    className="fill-[#ECE7DE] dark:fill-[#332E29]"
+                  />
+                  <text
+                    x="353"
+                    y="104"
+                    textAnchor="middle"
+                    className="fill-[#746A5E] dark:fill-[#BFB6AA] text-[10.5px] font-medium"
+                  >
+                    ที่นั่งพิธีเปิด • 50 ที่นั่ง
+                  </text>
+
+                  {/* Selected Booth Radar Ripple */}
+                  {selectedBooth && (
+                    <circle
+                      key={`admin-radar-${selectedBooth.booth_id}`}
+                      cx={selectedBooth.pos_x + 20}
+                      cy={selectedBooth.pos_y + 15}
+                      r="18"
+                      fill="none"
+                      stroke={ZONE_COLOR[selectedBooth.zone_code].solid}
+                      strokeWidth="3"
+                      className="animate-radar-ripple pointer-events-none"
                     />
-                    <text
-                      x={booth.pos_x + 20}
-                      y={booth.pos_y + 19}
-                      textAnchor="middle"
-                      fill={isOccupied ? "#ffffff" : col.text}
-                      className="text-[11px] font-bold pointer-events-none"
-                    >
-                      {booth.booth_id}
-                    </text>
+                  )}
 
-                    {isOccupied && (
-                      <circle
-                        cx={booth.pos_x + 36}
-                        cy={booth.pos_y + 4}
-                        r="4.5"
-                        fill="#10B981"
-                        stroke="#ffffff"
-                        strokeWidth="1.5"
-                        className="pointer-events-none"
-                      />
-                    )}
-                  </g>
-                );
-              })}
+                  {/* All 84 Booths */}
+                  {booths.map((booth) => {
+                    const inv = inventionByBooth[booth.booth_id];
+                    const isOccupied = Boolean(inv);
+                    const isSelected = booth.booth_id === selectedBoothId;
+                    const zoneMatch =
+                      zoneFilter === "ALL" || booth.zone_code === zoneFilter;
+                    const statusMatch =
+                      statusFilter === "ALL" ||
+                      (statusFilter === "OCCUPIED" && isOccupied) ||
+                      (statusFilter === "EMPTY" && !isOccupied);
+                    const dimmed = (!zoneMatch || !statusMatch) && !isSelected;
+                    const col = ZONE_COLOR[booth.zone_code];
 
-              {/* Registration desks & Entrance */}
-              <rect
-                x="44"
-                y="550"
-                width="210"
-                height="26"
-                rx="8"
-                className="fill-[#E9DEC9] dark:fill-[#383028]"
-              />
-              <text
-                x="149"
-                y="567"
-                textAnchor="middle"
-                className="fill-[#705B43] dark:fill-[#D7C4AB] text-[11px] font-semibold"
-              >
-                ลงทะเบียน 1–3
-              </text>
+                    return (
+                      <g
+                        key={booth.booth_id}
+                        onClick={() =>
+                          handleSelectBoothWithPopover(booth.booth_id)
+                        }
+                        onMouseEnter={() => setHoveredBoothId(booth.booth_id)}
+                        onMouseLeave={() =>
+                          setHoveredBoothId((prev) =>
+                            prev === booth.booth_id ? null : prev
+                          )
+                        }
+                        className="cursor-pointer transition-opacity duration-150"
+                        style={{ opacity: dimmed ? 0.18 : 1 }}
+                      >
+                        <rect
+                          x={booth.pos_x}
+                          y={booth.pos_y}
+                          width="40"
+                          height="30"
+                          rx="6"
+                          fill={isOccupied ? col.solid : col.soft}
+                          stroke={isSelected ? "#111827" : col.border}
+                          strokeWidth={
+                            isSelected ? "2.8" : isOccupied ? "0" : "1.5"
+                          }
+                          strokeDasharray={
+                            isOccupied || isSelected ? undefined : "4 2.5"
+                          }
+                          className="transition-all duration-150 hover:brightness-95"
+                        />
+                        <text
+                          x={booth.pos_x + 20}
+                          y={booth.pos_y + 19}
+                          textAnchor="middle"
+                          fill={isOccupied ? "#ffffff" : col.text}
+                          className="text-[11px] font-bold pointer-events-none"
+                        >
+                          {booth.booth_id}
+                        </text>
 
-              <rect
-                x="452"
-                y="550"
-                width="210"
-                height="26"
-                rx="8"
-                className="fill-[#E9DEC9] dark:fill-[#383028]"
-              />
-              <text
-                x="557"
-                y="567"
-                textAnchor="middle"
-                className="fill-[#705B43] dark:fill-[#D7C4AB] text-[11px] font-semibold"
-              >
-                ลงทะเบียน 4–7
-              </text>
+                        {isOccupied && (
+                          <circle
+                            cx={booth.pos_x + 36}
+                            cy={booth.pos_y + 4}
+                            r="4.5"
+                            fill="#10B981"
+                            stroke="#ffffff"
+                            strokeWidth="1.5"
+                            className="pointer-events-none"
+                          />
+                        )}
+                      </g>
+                    );
+                  })}
 
-              <rect
-                x="293"
-                y="568"
-                width="124"
-                height="30"
-                rx="10"
-                className="fill-[#4B392B] dark:fill-[#5E4938]"
-              />
-              <text
-                x="355"
-                y="587"
-                textAnchor="middle"
-                className="fill-white text-[12px] font-semibold"
-              >
-                ↑ ทางเข้า
-              </text>
-            </svg>
+                  {/* Registration desks & Entrance */}
+                  <rect
+                    x="44"
+                    y="550"
+                    width="210"
+                    height="26"
+                    rx="8"
+                    className="fill-[#E9DEC9] dark:fill-[#383028]"
+                  />
+                  <text
+                    x="149"
+                    y="567"
+                    textAnchor="middle"
+                    className="fill-[#705B43] dark:fill-[#D7C4AB] text-[11px] font-semibold"
+                  >
+                    ลงทะเบียน 1–3
+                  </text>
+
+                  <rect
+                    x="452"
+                    y="550"
+                    width="210"
+                    height="26"
+                    rx="8"
+                    className="fill-[#E9DEC9] dark:fill-[#383028]"
+                  />
+                  <text
+                    x="557"
+                    y="567"
+                    textAnchor="middle"
+                    className="fill-[#705B43] dark:fill-[#D7C4AB] text-[11px] font-semibold"
+                  >
+                    ลงทะเบียน 4–7
+                  </text>
+
+                  <rect
+                    x="293"
+                    y="568"
+                    width="124"
+                    height="30"
+                    rx="10"
+                    className="fill-[#4B392B] dark:fill-[#5E4938]"
+                  />
+                  <text
+                    x="355"
+                    y="587"
+                    textAnchor="middle"
+                    className="fill-white text-[12px] font-semibold"
+                  >
+                    ↑ ทางเข้า
+                  </text>
+                </svg>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -637,7 +886,6 @@ export default function AdminBoothMap({
               </button>
             </div>
 
-            {/* Technical / Location Details */}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="rounded-xl bg-cream-50 dark:bg-stone-900/70 p-2.5 border border-cream-200 dark:border-stone-800">
                 <p className="text-[10px] text-stone-500">พิกัดบนแผนผัง</p>
@@ -655,7 +903,6 @@ export default function AdminBoothMap({
               </div>
             </div>
 
-            {/* Invention Details OR Empty State CTA */}
             {selectedInvention ? (
               <div className="rounded-2xl bg-cream-50 dark:bg-stone-900/60 border border-cream-200 dark:border-stone-800 p-4 space-y-3">
                 {selectedInvention.image_url && (
@@ -733,7 +980,6 @@ export default function AdminBoothMap({
               </div>
             )}
 
-            {/* Walking steps preview */}
             <div className="rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 p-3 space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-300">
                 <Navigation className="w-3.5 h-3.5" />
@@ -751,7 +997,7 @@ export default function AdminBoothMap({
         )}
       </div>
 
-      {/* Empty Booths Quick-Pick Panel (Single-click auto-scroll + popover!) */}
+      {/* Empty Booths Quick-Pick Panel */}
       <div className="bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -793,7 +1039,9 @@ export default function AdminBoothMap({
                   onClick={() => handleSelectBoothWithPopover(b.booth_id, true)}
                   title={`คลิกเพื่อดูตำแหน่งบูธ ${b.booth_id} บนแผนผัง`}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all hover:-translate-y-0.5 active:scale-90 ${
-                    isSelected ? "ring-2 ring-stone-900 dark:ring-white shadow-sm" : ""
+                    isSelected
+                      ? "ring-2 ring-stone-900 dark:ring-white shadow-sm"
+                      : ""
                   }`}
                   style={{
                     backgroundColor: col.soft,
