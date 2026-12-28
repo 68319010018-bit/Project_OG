@@ -782,7 +782,7 @@ export default function AdminBoothMap({
             ทุกบูธในโซนนี้มีข้อมูลครบแล้ว!
           </p>
         ) : (
-          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
+          <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto py-1.5 px-1">
             {emptyBooths.map((b) => {
               const col = ZONE_COLOR[b.zone_code];
               const isSelected = b.booth_id === selectedBoothId;
