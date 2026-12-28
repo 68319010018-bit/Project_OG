@@ -135,17 +135,33 @@ export default function AdminBoothMap({
     }
   };
 
-  // Compute safe popover position (%) inside the 706x610 SVG container
+  // Compute smart popover position (%) so it NEVER covers the booth and NEVER clips off edges
   const popoverPos = useMemo(() => {
     if (!popoverBooth) return null;
-    const rawLeft = ((popoverBooth.pos_x + 20) / 706) * 100;
-    const rawTop = (popoverBooth.pos_y / 610) * 100;
-    const clampedLeft = Math.max(18, Math.min(82, rawLeft));
-    const showBelow = rawTop < 26;
+    const boothCenterX = ((popoverBooth.pos_x + 20) / 706) * 100;
+    const boothTopY = (popoverBooth.pos_y / 610) * 100;
+    const boothBottomY = ((popoverBooth.pos_y + 30) / 610) * 100;
+
+    // Horizontal: open inward when near left or right edge
+    let translateX = "-50%";
+    let leftPct = boothCenterX;
+    if (boothCenterX > 65) {
+      translateX = "-100%";
+      leftPct = Math.min(97, ((popoverBooth.pos_x + 40) / 706) * 100);
+    } else if (boothCenterX < 35) {
+      translateX = "0%";
+      leftPct = Math.max(3, (popoverBooth.pos_x / 706) * 100);
+    }
+
+    // Vertical: open above the booth unless near top edge, then open below
+    const showBelow = boothTopY < 26;
+    const topPct = showBelow ? boothBottomY : boothTopY;
+    const translateY = showBelow ? "10px" : "calc(-100% - 10px)";
+
     return {
-      left: `${clampedLeft}%`,
-      top: `${showBelow ? rawTop + 8 : rawTop - 2}%`,
-      showBelow,
+      left: `${leftPct}%`,
+      top: `${topPct}%`,
+      transform: `translate(${translateX}, ${translateY})`,
     };
   }, [popoverBooth]);
 
@@ -272,98 +288,98 @@ export default function AdminBoothMap({
               </div>
             )}
 
-            {/* Floating Quick Action Popover directly on the clicked booth */}
+            {/* Floating Quick Action Popover directly above/below the clicked booth */}
             {popoverBooth && popoverPos && (
               <div
                 key={`pop-${popoverBooth.booth_id}`}
                 style={{
                   left: popoverPos.left,
                   top: popoverPos.top,
-                  transform: popoverPos.showBelow
-                    ? "translate(-50%, 8px)"
-                    : "translate(-50%, -100%)",
+                  transform: popoverPos.transform,
                 }}
-                className="absolute z-30 w-56 sm:w-64 rounded-2xl bg-white/95 dark:bg-[#231d19]/95 backdrop-blur-md border border-cream-200 dark:border-stone-700 shadow-2xl p-3 space-y-2.5 animate-menu-pop"
+                className="absolute z-30 w-56 sm:w-64"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="px-2 py-0.5 rounded-md text-[11px] font-bold text-white shrink-0"
-                      style={{
-                        backgroundColor:
-                          ZONE_COLOR[popoverBooth.zone_code].solid,
-                      }}
-                    >
-                      {popoverBooth.booth_id}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-stone-900 dark:text-white truncate">
-                        {popoverInvention
-                          ? popoverInvention.invention_name
-                          : `โซน ${popoverBooth.zone_code} • บูธว่าง`}
-                      </p>
+                <div className="rounded-2xl bg-white/95 dark:bg-[#231d19]/95 backdrop-blur-md border border-cream-200 dark:border-stone-700 shadow-2xl p-3 space-y-2.5 animate-menu-pop">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[11px] font-bold text-white shrink-0"
+                        style={{
+                          backgroundColor:
+                            ZONE_COLOR[popoverBooth.zone_code].solid,
+                        }}
+                      >
+                        {popoverBooth.booth_id}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-stone-900 dark:text-white truncate">
+                          {popoverInvention
+                            ? popoverInvention.invention_name
+                            : `โซน ${popoverBooth.zone_code} • บูธว่าง`}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPopoverBoothId(null)}
-                    aria-label="ปิดป็อปอัป"
-                    className="w-6 h-6 rounded-lg bg-cream-100 dark:bg-stone-800 text-stone-500 hover:text-stone-900 dark:hover:text-white flex items-center justify-center shrink-0 active:scale-90 transition"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {popoverInvention ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopoverBoothId(null);
-                        onEditInvention(popoverInvention);
-                      }}
-                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      แก้ไข
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopoverBoothId(null);
-                        onOpenBoothQr(
-                          popoverBooth.booth_id,
-                          popoverInvention.invention_name
-                        );
-                      }}
-                      className="py-1.5 px-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-brand-100 text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
-                    >
-                      <QrCode className="w-3 h-3" />
-                      QR
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPopoverBoothId(null);
-                        onAddAtBooth(popoverBooth.booth_id);
-                      }}
-                      className="btn-shine flex-1 py-1.5 px-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      เพิ่มข้อมูลบูธนี้
-                    </button>
                     <button
                       type="button"
                       onClick={() => setPopoverBoothId(null)}
-                      className="py-1.5 px-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 text-[11px] font-semibold active:scale-95 transition"
+                      aria-label="ปิดป็อปอัป"
+                      className="w-6 h-6 rounded-lg bg-cream-100 dark:bg-stone-800 text-stone-500 hover:text-stone-900 dark:hover:text-white flex items-center justify-center shrink-0 active:scale-90 transition"
                     >
-                      ปิด
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                )}
+
+                  {popoverInvention ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopoverBoothId(null);
+                          onEditInvention(popoverInvention);
+                        }}
+                        className="flex-1 py-1.5 px-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        แก้ไข
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopoverBoothId(null);
+                          onOpenBoothQr(
+                            popoverBooth.booth_id,
+                            popoverInvention.invention_name
+                          );
+                        }}
+                        className="py-1.5 px-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-brand-100 text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
+                      >
+                        <QrCode className="w-3 h-3" />
+                        QR
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPopoverBoothId(null);
+                          onAddAtBooth(popoverBooth.booth_id);
+                        }}
+                        className="btn-shine flex-1 py-1.5 px-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        เพิ่มข้อมูลบูธนี้
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPopoverBoothId(null)}
+                        className="py-1.5 px-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 text-[11px] font-semibold active:scale-95 transition"
+                      >
+                        ปิด
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
