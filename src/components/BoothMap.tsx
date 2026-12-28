@@ -488,30 +488,6 @@ export default function BoothMap({
               className="fill-[#E5DED4] dark:fill-[#2C2723]"
             />
 
-            {/* Animated dashed walking path + glowing travelling orb */}
-            {selectedBooth && (
-              <g key={`route-${selectedBooth.booth_id}`}>
-                <polyline
-                  points={getWalkingRoutePoints(selectedBooth)}
-                  fill="none"
-                  stroke={routeColor}
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="route-dash-animated"
-                />
-                {routePathD && (
-                  <circle r="5" fill={routeColor} stroke="#ffffff" strokeWidth="2">
-                    <animateMotion
-                      dur="2.2s"
-                      repeatCount="indefinite"
-                      path={routePathD}
-                    />
-                  </circle>
-                )}
-              </g>
-            )}
-
             {/* Radar Ripple GPS Pulse behind selected booth */}
             {selectedBooth && (
               <g
@@ -597,6 +573,38 @@ export default function BoothMap({
                 </g>
               );
             })}
+
+            {/* Animated dashed walking path + glowing travelling orb (above booths, strictly on open aisles) */}
+            {selectedBooth && (
+              <g
+                key={`route-${selectedBooth.booth_id}`}
+                className="pointer-events-none"
+              >
+                <polyline
+                  points={getWalkingRoutePoints(selectedBooth)}
+                  fill="none"
+                  stroke={routeColor}
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="route-dash-animated"
+                />
+                {routePathD && (
+                  <circle
+                    r="5"
+                    fill={routeColor}
+                    stroke="#ffffff"
+                    strokeWidth="2"
+                  >
+                    <animateMotion
+                      dur="2.2s"
+                      repeatCount="indefinite"
+                      path={routePathD}
+                    />
+                  </circle>
+                )}
+              </g>
+            )}
 
             {/* Pin marker above selected booth */}
             {selectedBooth && (
