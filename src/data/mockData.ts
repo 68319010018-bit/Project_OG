@@ -353,23 +353,39 @@ export const INITIAL_INVENTIONS: Invention[] = [
 ];
 
 /**
- * Generates an SVG polyline path from Entrance (355, 576) to the target booth
- * following the building's main center aisle and middle cross aisle.
+ * Generates a collision-free SVG polyline path from Entrance (355, 568) to the
+ * front edge of the target booth strictly following the 5 open vertical aisles
+ * and the middle horizontal cross aisle (never crossing through or behind booths).
  */
 export function getWalkingRoutePoints(booth: Booth): string {
   const entranceX = 355;
   const entranceY = 568;
   const midAisleY = 312;
-  const targetCenterX = booth.pos_x + 20;
-  const targetCenterY = booth.pos_y + 15;
+  const targetY = booth.pos_y + 15;
 
-  // If booth is right next to center aisle (col 4 or col 5)
-  if (Math.abs(targetCenterX - entranceX) < 60) {
-    return `${entranceX},${entranceY} ${entranceX},${targetCenterY} ${targetCenterX},${targetCenterY}`;
+  // Map each of the 10 booth columns to its adjacent open vertical aisle & front edge X
+  const getAisleAndEntry = (posX: number): { aisleX: number; entryX: number } => {
+    if (posX <= 60) return { aisleX: 101, entryX: posX + 40 }; // Col 0 -> Aisle 1
+    if (posX <= 130) return { aisleX: 101, entryX: posX }; // Col 1 -> Aisle 1
+    if (posX <= 180) return { aisleX: 220, entryX: posX + 40 }; // Col 2 -> Aisle 2
+    if (posX <= 250) return { aisleX: 220, entryX: posX }; // Col 3 -> Aisle 2
+    if (posX <= 300) return { aisleX: 355, entryX: posX + 40 }; // Col 4 -> Center Aisle
+    if (posX <= 405) return { aisleX: 355, entryX: posX }; // Col 5 -> Center Aisle
+    if (posX <= 455) return { aisleX: 492, entryX: posX + 40 }; // Col 6 -> Aisle 4
+    if (posX <= 520) return { aisleX: 492, entryX: posX }; // Col 7 -> Aisle 4
+    if (posX <= 575) return { aisleX: 608, entryX: posX + 40 }; // Col 8 -> Aisle 5
+    return { aisleX: 608, entryX: posX }; // Col 9 -> Aisle 5
+  };
+
+  const { aisleX, entryX } = getAisleAndEntry(booth.pos_x);
+
+  // Booths facing the Center Main Aisle (Col 4 & Col 5): walk straight up and turn in
+  if (aisleX === entranceX) {
+    return `${entranceX},${entranceY} ${entranceX},${targetY} ${entryX},${targetY}`;
   }
 
-  // Go up center aisle to middle cross aisle, turn horizontally toward booth column, then enter booth
-  return `${entranceX},${entranceY} ${entranceX},${midAisleY} ${targetCenterX},${midAisleY} ${targetCenterX},${targetCenterY}`;
+  // All other booths: Center Aisle -> Middle Horizontal Aisle -> Booth's open vertical aisle -> Booth front edge
+  return `${entranceX},${entranceY} ${entranceX},${midAisleY} ${aisleX},${midAisleY} ${aisleX},${targetY} ${entryX},${targetY}`;
 }
 
 /**
