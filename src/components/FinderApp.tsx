@@ -94,7 +94,7 @@ export default function FinderApp() {
     "ALL"
   );
   const [selectedZone, setSelectedZone] = useState<ZoneCode | "ALL">("ALL");
-  const [selectedBoothId, setSelectedBoothId] = useState<string>("A05");
+  const [selectedBoothId, setSelectedBoothId] = useState<string | null>(null);
 
   // Category menu popover state (hidden inside the search bar filter button)
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
@@ -255,12 +255,15 @@ export default function FinderApp() {
   const activeCategoryObj =
     selectedCategoryId !== "ALL" ? categoryMap[selectedCategoryId] || null : null;
 
-  const selectedBooth = boothMap[selectedBoothId] || booths[0];
+  const selectedBooth = selectedBoothId ? boothMap[selectedBoothId] || null : null;
   const selectedBoothZoneMeta = selectedBooth
     ? ZONE_META[selectedBooth.zone_code]
     : ZONE_META.A;
   const selectedBoothInvention = useMemo(
-    () => inventions.find((i) => i.booth_id === selectedBoothId) || null,
+    () =>
+      selectedBoothId
+        ? inventions.find((i) => i.booth_id === selectedBoothId) || null
+        : null,
     [inventions, selectedBoothId]
   );
   const selectedBoothCategory = selectedBoothInvention
@@ -269,34 +272,53 @@ export default function FinderApp() {
   const selectedBoothSteps = selectedBooth ? getWalkingSteps(selectedBooth) : [];
 
   const handleSelectCategory = (catId: number | "ALL") => {
-    setSelectedCategoryId((prev) => {
-      const next = prev === catId ? "ALL" : catId;
-      if (next !== "ALL") {
-        const c = categoryMap[next];
-        if (c) showToast(`กรองหมวดหมู่: ${c.icon} ${c.category_name}`);
+    const nextCat = selectedCategoryId === catId ? "ALL" : catId;
+    setSelectedCategoryId(nextCat);
+    if (nextCat !== "ALL") {
+      const c = categoryMap[nextCat];
+      if (c) showToast(`กรองหมวดหมู่: ${c.icon} ${c.category_name}`);
+      // Clear selected booth if it doesn't belong to the newly selected category
+      if (selectedBoothId) {
+        const inv = inventions.find((i) => i.booth_id === selectedBoothId);
+        if (!inv || inv.category_id !== nextCat) {
+          setSelectedBoothId(null);
+        }
       }
-      return next;
-    });
+    }
     setIsCategoryMenuOpen(false);
   };
 
   const handleSelectZone = (zone: ZoneCode) => {
-    setSelectedZone((prev) => (prev === zone ? "ALL" : zone));
+    const nextZone = selectedZone === zone ? "ALL" : zone;
+    setSelectedZone(nextZone);
+    // Clear selected booth if it's outside the newly selected zone
+    if (nextZone !== "ALL" && selectedBoothId) {
+      const b = boothMap[selectedBoothId];
+      if (!b || b.zone_code !== nextZone) {
+        setSelectedBoothId(null);
+      }
+    }
   };
 
   const handleResetFilters = () => {
     setQuery("");
     setSelectedCategoryId("ALL");
     setSelectedZone("ALL");
+    setSelectedBoothId(null);
   };
 
   const handleLocateOnMap = (boothId: string) => {
+    const b = boothMap[boothId];
+    if (b && selectedZone !== "ALL" && b.zone_code !== selectedZone) {
+      setSelectedZone("ALL");
+    }
     setSelectedBoothId(boothId);
     setMobileTab("map");
   };
 
-  const handleMapBoothClick = (boothId: string) => {
+  const handleMapBoothClick = (boothId: string | null) => {
     setSelectedBoothId(boothId);
+    if (!boothId) return;
     // Smoothly scroll the matching invention card in the left list into view on Desktop
     const cardEl = cardRefs.current[boothId];
     if (cardEl && window.innerWidth >= 1024) {
@@ -935,8 +957,8 @@ export default function FinderApp() {
                   </div>
                 </div>
 
-                {/* Selected Booth Info Card with Step-by-step Walking Directions */}
-                {selectedBooth && (
+                {/* Selected Booth Info Card (or clean prompt when none selected) */}
+                {selectedBooth ? (
                   <div
                     key={selectedBooth.booth_id}
                     className="rounded-2xl bg-cream-50 dark:bg-[#1a1715] border border-cream-200 dark:border-stone-800 p-4 space-y-3 animate-fade-slide-up"
@@ -945,15 +967,27 @@ export default function FinderApp() {
                       <p className="text-xs font-bold text-stone-500 dark:text-stone-400">
                         บูธที่เลือก
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyBoothLink(selectedBooth.booth_id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 dark:text-amber-300 hover:underline active:scale-95 transition"
-                        title="คัดลอกลิงก์บูธนี้"
-                      >
-                        <Share2 className="w-3 h-3" />
-                        <span>แชร์ลิงก์</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyBoothLink(selectedBooth.booth_id)
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 dark:text-amber-300 hover:underline active:scale-95 transition"
+                          title="คัดลอกลิงก์บูธนี้"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          <span>แชร์ลิงก์</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBoothId(null)}
+                          className="w-5 h-5 rounded-md bg-cream-200/70 dark:bg-stone-800 text-stone-500 hover:text-stone-900 dark:hover:text-white flex items-center justify-center active:scale-90 transition"
+                          title="ยกเลิกการเลือกบูธ"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-3">
@@ -1037,6 +1071,18 @@ export default function FinderApp() {
                         ดูรายละเอียดสิ่งประดิษฐ์เพิ่มเติม
                       </button>
                     )}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-cream-50 dark:bg-[#1a1715] border border-dashed border-cream-200 dark:border-stone-700 p-5 text-center space-y-2">
+                    <div className="w-10 h-10 mx-auto rounded-xl bg-brand-50 dark:bg-stone-800 text-brand-600 dark:text-amber-300 flex items-center justify-center">
+                      <MapPin className="w-5 h-5" />
+                    </div>
+                    <p className="text-xs font-bold text-stone-700 dark:text-stone-200">
+                      ยังไม่ได้เลือกบูธ
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      แตะที่บูธใดก็ได้บนแผนผัง หรือกดรายการทางซ้าย เพื่อดูตำแหน่งและเส้นทางเดิน
+                    </p>
                   </div>
                 )}
               </div>
