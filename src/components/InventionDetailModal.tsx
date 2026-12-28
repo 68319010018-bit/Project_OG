@@ -27,7 +27,7 @@ export default function InventionDetailModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg bg-white dark:bg-[#1f1c19] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-cream-200 dark:border-stone-800 overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full sm:max-w-lg bg-white dark:bg-[#1f1c19] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-cream-200 dark:border-stone-800 overflow-hidden max-h-[90vh] flex flex-col animate-menu-pop"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top bar */}
@@ -83,10 +83,10 @@ export default function InventionDetailModal({
               className="px-3 py-1 rounded-full text-xs font-semibold text-white"
               style={{ backgroundColor: category.color_hex }}
             >
-              โซน {category.zone_code} • {category.short_name}
+              {category.icon} {category.category_name}
             </span>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-cream-100 dark:bg-stone-800 text-stone-800 dark:text-stone-200 border border-cream-200 dark:border-stone-700">
-              บูธ {booth.booth_id}
+              โซน {booth.zone_code} • บูธ {booth.booth_id}
             </span>
           </div>
 
