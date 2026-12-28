@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -12,6 +12,8 @@ import {
   ArrowLeft,
   RotateCcw,
   Lock,
+  X,
+  Check,
 } from "lucide-react";
 import BoothMap from "@/components/BoothMap";
 import InventionDetailModal from "@/components/InventionDetailModal";
@@ -19,6 +21,56 @@ import PwaInstallButton from "@/components/PwaInstallButton";
 import { fetchAllExhibitionData } from "@/lib/supabase";
 import { BOOTHS, CATEGORIES, INITIAL_INVENTIONS } from "@/data/mockData";
 import { Booth, Category, Invention, ZoneCode } from "@/types/database";
+
+const ZONE_META: Record<
+  ZoneCode,
+  { color_hex: string; bg_light: string; text_dark: string; reg_desk: string }
+> = {
+  A: {
+    color_hex: "#6D5BD0",
+    bg_light: "#EAE6FC",
+    text_dark: "#4836A8",
+    reg_desk: "ฝั่งซ้าย (ลงทะเบียน 1–3)",
+  },
+  B: {
+    color_hex: "#16A3B8",
+    bg_light: "#DCF4F8",
+    text_dark: "#0E6F7E",
+    reg_desk: "ฝั่งซ้าย (ลงทะเบียน 1–3)",
+  },
+  C: {
+    color_hex: "#3B82F6",
+    bg_light: "#E0EEFF",
+    text_dark: "#1E55B7",
+    reg_desk: "ฝั่งซ้าย (ลงทะเบียน 1–3)",
+  },
+  D: {
+    color_hex: "#22A06B",
+    bg_light: "#DCF5E8",
+    text_dark: "#146B47",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+  E: {
+    color_hex: "#C4A000",
+    bg_light: "#FBF4CC",
+    text_dark: "#856B00",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+  F: {
+    color_hex: "#E68A2E",
+    bg_light: "#FDEBD6",
+    text_dark: "#9F5710",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+  G: {
+    color_hex: "#E05A47",
+    bg_light: "#FDE4E0",
+    text_dark: "#A43323",
+    reg_desk: "ฝั่งขวา (ลงทะเบียน 4–7)",
+  },
+};
+
+const ALL_ZONES: ZoneCode[] = ["A", "B", "C", "D", "E", "F", "G"];
 
 export default function FinderApp() {
   const [categories, setCategories] = useState<Category[]>(CATEGORIES);
@@ -32,6 +84,10 @@ export default function FinderApp() {
   );
   const [selectedZone, setSelectedZone] = useState<ZoneCode | "ALL">("ALL");
   const [selectedBoothId, setSelectedBoothId] = useState<string>("A05");
+
+  // Category menu popover state (hidden inside the search bar filter button)
+  const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
+  const categoryMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Mobile tab state: "search" | "map"
   const [mobileTab, setMobileTab] = useState<"search" | "map">("search");
@@ -61,6 +117,21 @@ export default function FinderApp() {
       root.classList.remove("dark");
     }
   }, [darkMode]);
+
+  // Close category menu when clicking outside
+  useEffect(() => {
+    if (!isCategoryMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        categoryMenuRef.current &&
+        !categoryMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsCategoryMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isCategoryMenuOpen]);
 
   const categoryMap = useMemo(() => {
     const map: Record<number, Category> = {};
@@ -98,10 +169,14 @@ export default function FinderApp() {
     const q = query.trim().toLowerCase();
     return inventions.filter((inv) => {
       const cat = categoryMap[inv.category_id];
-      if (selectedCategoryId !== "ALL" && inv.category_id !== selectedCategoryId) {
+      const booth = boothMap[inv.booth_id];
+      if (
+        selectedCategoryId !== "ALL" &&
+        inv.category_id !== selectedCategoryId
+      ) {
         return false;
       }
-      if (selectedZone !== "ALL" && cat?.zone_code !== selectedZone) {
+      if (selectedZone !== "ALL" && booth?.zone_code !== selectedZone) {
         return false;
       }
       if (!q) return true;
@@ -110,39 +185,33 @@ export default function FinderApp() {
         inv.booth_id.toLowerCase().includes(q) ||
         inv.team_name.toLowerCase().includes(q) ||
         (cat?.category_name.toLowerCase().includes(q) ?? false) ||
-        (cat?.zone_code.toLowerCase().includes(q) ?? false)
+        (booth?.zone_code.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [inventions, query, selectedCategoryId, selectedZone, categoryMap]);
+  }, [inventions, query, selectedCategoryId, selectedZone, categoryMap, boothMap]);
+
+  const activeCategoryObj =
+    selectedCategoryId !== "ALL" ? categoryMap[selectedCategoryId] || null : null;
 
   const selectedBooth = boothMap[selectedBoothId] || booths[0];
-  const selectedBoothCategory = selectedBooth
-    ? categoryMap[selectedBooth.category_id]
-    : categories[0];
+  const selectedBoothZoneMeta = selectedBooth
+    ? ZONE_META[selectedBooth.zone_code]
+    : ZONE_META.A;
   const selectedBoothInvention = useMemo(
     () => inventions.find((i) => i.booth_id === selectedBoothId) || null,
     [inventions, selectedBoothId]
   );
+  const selectedBoothCategory = selectedBoothInvention
+    ? categoryMap[selectedBoothInvention.category_id] || null
+    : null;
 
   const handleSelectCategory = (catId: number | "ALL") => {
-    setSelectedCategoryId(catId);
-    if (catId === "ALL") {
-      setSelectedZone("ALL");
-    } else {
-      const cat = categoryMap[catId];
-      if (cat) setSelectedZone(cat.zone_code);
-    }
+    setSelectedCategoryId((prev) => (prev === catId ? "ALL" : catId));
+    setIsCategoryMenuOpen(false);
   };
 
   const handleSelectZone = (zone: ZoneCode) => {
-    if (selectedZone === zone) {
-      setSelectedZone("ALL");
-      setSelectedCategoryId("ALL");
-    } else {
-      setSelectedZone(zone);
-      const cat = categories.find((c) => c.zone_code === zone);
-      setSelectedCategoryId(cat ? cat.category_id : "ALL");
-    }
+    setSelectedZone((prev) => (prev === zone ? "ALL" : zone));
   };
 
   const handleResetFilters = () => {
@@ -216,7 +285,7 @@ export default function FinderApp() {
                 href="/admin"
                 aria-label="ผู้ดูแลระบบ"
                 title="ผู้ดูแลระบบ"
-                className="lg:hidden w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white/60 hover:text-white flex items-center justify-center transition"
+                className="lg:hidden w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white/60 hover:text-white flex items-center justify-center active:scale-90 transition-all duration-150"
               >
                 <Lock className="w-3.5 h-3.5" />
               </Link>
@@ -224,7 +293,7 @@ export default function FinderApp() {
                 type="button"
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label="สลับโหมดกลางวัน/กลางคืน"
-                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center transition"
+                className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center active:scale-90 transition-all duration-150"
               >
                 {darkMode ? (
                   <Sun className="w-4 h-4 text-amber-200" />
@@ -261,7 +330,7 @@ export default function FinderApp() {
                   {categories.length}
                 </span>
                 <span className="ml-1.5 lg:ml-0 lg:block text-xs text-white/85">
-                  ประเภท
+                  หมวดหมู่
                 </span>
               </div>
               <div className="pl-4 lg:pl-6">
@@ -279,13 +348,13 @@ export default function FinderApp() {
 
       {/* ================= MOBILE MAP TOP BAR ================= */}
       {mobileTab === "map" && (
-        <div className="lg:hidden sticky top-0 z-20 bg-cream-50/95 dark:bg-[#1c1916]/95 backdrop-blur border-b border-cream-200 dark:border-stone-800 px-4 py-3 flex items-center justify-between">
+        <div className="lg:hidden sticky top-0 z-20 bg-cream-50/95 dark:bg-[#1c1916]/95 backdrop-blur border-b border-cream-200 dark:border-stone-800 px-4 py-3 flex items-center justify-between animate-fade-slide-up">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileTab("search")}
               aria-label="กลับไปหน้าค้นหา"
-              className="w-9 h-9 rounded-full bg-brand-50 dark:bg-stone-800 text-brand-700 dark:text-amber-300 flex items-center justify-center"
+              className="w-9 h-9 rounded-full bg-brand-50 dark:bg-stone-800 text-brand-700 dark:text-amber-300 flex items-center justify-center active:scale-90 transition-transform"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -313,107 +382,206 @@ export default function FinderApp() {
       {/* ================= MAIN CONTENT ================= */}
       <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-6 pb-24 lg:pb-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* ---------- LEFT COLUMN: Search, Filters, Invention List ---------- */}
+          {/* ---------- LEFT COLUMN: Search + Hidden Category Menu, Zones, Invention List ---------- */}
           <section
             className={`lg:col-span-4 space-y-4 ${
-              mobileTab === "map" ? "hidden lg:block" : "block"
+              mobileTab === "map"
+                ? "hidden lg:block"
+                : "block animate-fade-slide-up"
             }`}
           >
-            {/* Search Input */}
-            <div className="-mt-9 lg:mt-0 relative z-10 flex items-center gap-2 bg-white dark:bg-[#221f1c] rounded-2xl p-2 shadow-md lg:shadow-sm border border-cream-200 dark:border-stone-800">
-              <Search className="w-4 h-4 ml-2 text-stone-400 shrink-0" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="ค้นหาชื่อสิ่งประดิษฐ์หรือรหัสบูธ"
-                className="w-full bg-transparent text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none py-1.5"
-              />
-              {(query || selectedCategoryId !== "ALL" || selectedZone !== "ALL") ? (
+            {/* Search Input + Hidden Category Filter Menu */}
+            <div ref={categoryMenuRef} className="-mt-9 lg:mt-0 relative z-30">
+              <div className="flex items-center gap-2 bg-white dark:bg-[#221f1c] rounded-2xl p-2 shadow-md lg:shadow-sm border border-cream-200 dark:border-stone-800 focus-within:border-brand-500 transition-colors">
+                <Search className="w-4 h-4 ml-2 text-stone-400 shrink-0" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="ค้นหาชื่อสิ่งประดิษฐ์หรือรหัสบูธ"
+                  className="w-full bg-transparent text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none py-1.5"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="ล้างคำค้นหา"
+                    className="w-7 h-7 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 flex items-center justify-center active:scale-90 transition"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleResetFilters}
-                  title="ล้างตัวกรอง"
-                  className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-stone-800 text-brand-700 dark:text-amber-300 flex items-center justify-center shrink-0 hover:bg-brand-100 transition"
+                  onClick={() => setIsCategoryMenuOpen((open) => !open)}
+                  aria-label="เลือกหมวดหมู่สิ่งประดิษฐ์"
+                  title="กรองตามหมวดหมู่สิ่งประดิษฐ์"
+                  className={`relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 active:scale-90 transition-all duration-200 ${
+                    isCategoryMenuOpen || selectedCategoryId !== "ALL"
+                      ? "bg-brand-600 text-white shadow-sm"
+                      : "bg-brand-50 dark:bg-stone-800 text-brand-600 dark:text-amber-300 hover:bg-brand-100 dark:hover:bg-stone-700"
+                  }`}
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <SlidersHorizontal
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      isCategoryMenuOpen ? "rotate-90" : "rotate-0"
+                    }`}
+                  />
+                  {selectedCategoryId !== "ALL" && (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-300 ring-2 ring-white dark:ring-[#221f1c]" />
+                  )}
                 </button>
-              ) : (
-                <div className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-stone-800 text-brand-600 dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <SlidersHorizontal className="w-4 h-4" />
+              </div>
+
+              {/* Hidden Category Menu Popover (Figma Category Menu style) */}
+              {isCategoryMenuOpen && (
+                <div className="absolute left-0 right-0 mt-2.5 z-40 rounded-3xl bg-white dark:bg-[#231d19] border border-cream-200 dark:border-[#3c312b] shadow-2xl p-4 sm:p-5 animate-menu-pop">
+                  <div className="flex items-start justify-between gap-2 mb-3.5">
+                    <div>
+                      <h3 className="text-base font-bold text-stone-900 dark:text-white">
+                        หมวดหมู่สิ่งประดิษฐ์
+                      </h3>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                        {categories.length} หมวดหมู่ในนิทรรศการ
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsCategoryMenuOpen(false)}
+                      aria-label="ปิดเมนูหมวดหมู่"
+                      className="w-8 h-8 rounded-xl bg-cream-100 dark:bg-[#322924] text-stone-600 dark:text-stone-300 hover:bg-cream-200 dark:hover:bg-[#3f342e] flex items-center justify-center active:scale-90 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {/* All categories option */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategoryId("ALL");
+                        setIsCategoryMenuOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold flex items-center justify-between border transition-all duration-150 hover:translate-x-0.5 active:scale-[0.98] ${
+                        selectedCategoryId === "ALL"
+                          ? "bg-brand-50 dark:bg-[#3d251b] border-brand-200 dark:border-brand-700/60 text-brand-700 dark:text-amber-200"
+                          : "bg-cream-50/70 dark:bg-[#1c1714] border-cream-200 dark:border-[#352b25] text-stone-700 dark:text-stone-300 hover:border-brand-400"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="text-sm">✨</span>
+                        <span>ทั้งหมด (ทุกหมวดหมู่)</span>
+                      </span>
+                      {selectedCategoryId === "ALL" && (
+                        <Check className="w-4 h-4 shrink-0" />
+                      )}
+                    </button>
+
+                    {/* 7 Specific Categories */}
+                    {categories.map((cat) => {
+                      const isActive = selectedCategoryId === cat.category_id;
+                      return (
+                        <button
+                          key={cat.category_id}
+                          type="button"
+                          onClick={() => handleSelectCategory(cat.category_id)}
+                          className={`w-full px-3.5 py-2.5 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition-all duration-150 hover:translate-x-1 active:scale-[0.98] ${
+                            isActive
+                              ? "bg-brand-50 dark:bg-[#3d251b] border-brand-300 dark:border-brand-600/70 text-stone-900 dark:text-white font-semibold shadow-sm"
+                              : "bg-white dark:bg-[#1d1815] border-cream-200 dark:border-[#352b25] text-stone-700 dark:text-stone-200 hover:border-stone-400 dark:hover:border-stone-500"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: cat.color_hex }}
+                            />
+                            <span className="text-sm shrink-0">{cat.icon}</span>
+                            <span className="truncate">{cat.category_name}</span>
+                          </span>
+                          {isActive && (
+                            <Check
+                              className="w-4 h-4 shrink-0"
+                              style={{ color: cat.color_hex }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="space-y-2">
-              <p className="text-xs font-bold text-stone-700 dark:text-stone-300">
-                ประเภทสิ่งประดิษฐ์
-              </p>
-              <div className="flex flex-wrap gap-2">
+            {/* Active Category Chip (shown when a category is selected) */}
+            {activeCategoryObj && (
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#221f1c] border border-cream-200 dark:border-stone-800 shadow-sm animate-fade-slide-up">
+                <div className="flex items-center gap-2 min-w-0 text-xs font-semibold text-stone-800 dark:text-stone-100">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: activeCategoryObj.color_hex }}
+                  />
+                  <span>{activeCategoryObj.icon}</span>
+                  <span className="truncate">{activeCategoryObj.category_name}</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => handleSelectCategory("ALL")}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition border ${
-                    selectedCategoryId === "ALL"
-                      ? "bg-brand-700 text-white border-brand-700 shadow-sm"
-                      : "bg-white dark:bg-[#221f1c] text-stone-700 dark:text-stone-300 border-cream-200 dark:border-stone-700 hover:border-brand-500"
-                  }`}
+                  onClick={() => setSelectedCategoryId("ALL")}
+                  className="text-[11px] font-semibold text-brand-600 dark:text-amber-300 hover:underline flex items-center gap-1 shrink-0 active:scale-95 transition"
                 >
-                  ทั้งหมด
+                  <X className="w-3.5 h-3.5" />
+                  ล้าง
                 </button>
-                {categories.map((cat) => {
-                  const active = selectedCategoryId === cat.category_id;
-                  return (
-                    <button
-                      key={cat.category_id}
-                      type="button"
-                      onClick={() => handleSelectCategory(cat.category_id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition border ${
-                        active
-                          ? "text-white border-transparent shadow-sm"
-                          : "bg-white dark:bg-[#221f1c] text-stone-700 dark:text-stone-300 border-cream-200 dark:border-stone-700 hover:border-stone-400"
-                      }`}
-                      style={active ? { backgroundColor: cat.color_hex } : undefined}
-                    >
-                      {cat.short_name}
-                    </button>
-                  );
-                })}
               </div>
-            </div>
+            )}
 
             {/* Zone Filter Pills */}
             <div className="space-y-2">
-              <p className="text-xs font-bold text-stone-700 dark:text-stone-300">
-                โซนจัดแสดง
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-stone-700 dark:text-stone-300">
+                  โซนจัดแสดง
+                </p>
+                {(query ||
+                  selectedCategoryId !== "ALL" ||
+                  selectedZone !== "ALL") && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 dark:text-amber-300 hover:underline active:scale-95 transition"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    รีเซ็ตทั้งหมด
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-1.5">
-                {categories.map((cat) => {
-                  const active = selectedZone === cat.zone_code;
+                {ALL_ZONES.map((zone) => {
+                  const meta = ZONE_META[zone];
+                  const active = selectedZone === zone;
                   return (
                     <button
-                      key={cat.zone_code}
+                      key={zone}
                       type="button"
-                      onClick={() => handleSelectZone(cat.zone_code)}
-                      className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition border ${
+                      onClick={() => handleSelectZone(zone)}
+                      className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all duration-150 active:scale-90 border ${
                         active
-                          ? "ring-2 ring-offset-1 dark:ring-offset-[#151311] shadow-sm"
-                          : "opacity-90 hover:opacity-100"
+                          ? "ring-2 ring-offset-1 dark:ring-offset-[#151311] shadow-sm scale-105"
+                          : "opacity-90 hover:opacity-100 hover:-translate-y-0.5"
                       }`}
                       style={{
-                        backgroundColor: active ? cat.color_hex : cat.bg_light,
-                        color: active ? "#ffffff" : cat.text_dark,
-                        borderColor: active ? cat.color_hex : "transparent",
+                        backgroundColor: active ? meta.color_hex : meta.bg_light,
+                        color: active ? "#ffffff" : meta.text_dark,
+                        borderColor: active ? meta.color_hex : "transparent",
                       }}
                     >
                       <span
                         className="w-2 h-2 rounded-full"
                         style={{
-                          backgroundColor: active ? "#ffffff" : cat.color_hex,
+                          backgroundColor: active ? "#ffffff" : meta.color_hex,
                         }}
                       />
-                      <span>{cat.zone_code}</span>
+                      <span>{zone}</span>
                     </button>
                   );
                 })}
@@ -434,7 +602,7 @@ export default function FinderApp() {
               </div>
 
               {filteredInventions.length === 0 ? (
-                <div className="rounded-2xl bg-white dark:bg-[#221f1c] border border-cream-200 dark:border-stone-800 p-6 text-center space-y-3">
+                <div className="rounded-2xl bg-white dark:bg-[#221f1c] border border-cream-200 dark:border-stone-800 p-6 text-center space-y-3 animate-fade-slide-up">
                   <p className="text-sm font-semibold text-stone-700 dark:text-stone-200">
                     ไม่พบสิ่งประดิษฐ์ที่ค้นหา
                   </p>
@@ -444,15 +612,19 @@ export default function FinderApp() {
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition"
+                    className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold active:scale-95 transition"
                   >
                     ดูสิ่งประดิษฐ์ทั้งหมด
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2.5 lg:max-h-[430px] lg:overflow-y-auto lg:pr-1">
+                <div className="space-y-2.5 lg:max-h-[480px] lg:overflow-y-auto lg:pr-1">
                   {filteredInventions.map((inv) => {
                     const cat = categoryMap[inv.category_id] || categories[0];
+                    const booth = boothMap[inv.booth_id];
+                    const zoneMeta = booth
+                      ? ZONE_META[booth.zone_code]
+                      : ZONE_META.A;
                     const isSelected = inv.booth_id === selectedBoothId;
                     return (
                       <div
@@ -461,24 +633,24 @@ export default function FinderApp() {
                           setSelectedBoothId(inv.booth_id);
                           setDetailInvention(inv);
                         }}
-                        className={`group relative flex items-center justify-between gap-3 bg-white dark:bg-[#221f1c] rounded-2xl p-3 border cursor-pointer transition shadow-sm hover:shadow-md ${
+                        className={`group relative flex items-center justify-between gap-3 bg-white dark:bg-[#221f1c] rounded-2xl p-3 border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] shadow-sm hover:shadow-md ${
                           isSelected
-                            ? "border-brand-500 ring-1 ring-brand-500/30"
+                            ? "border-brand-500 ring-2 ring-brand-500/25"
                             : "border-cream-200 dark:border-stone-800"
                         }`}
                       >
                         {/* Colored left accent bar */}
                         <span
-                          className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full"
-                          style={{ backgroundColor: cat.color_hex }}
+                          className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full transition-all duration-200 group-hover:w-1.5"
+                          style={{ backgroundColor: zoneMeta.color_hex }}
                         />
 
                         <div className="flex items-center gap-3 pl-1.5 min-w-0">
                           <div
                             className="w-12 h-11 rounded-xl flex items-center justify-center text-xs font-bold shrink-0"
                             style={{
-                              backgroundColor: cat.bg_light,
-                              color: cat.text_dark,
+                              backgroundColor: zoneMeta.bg_light,
+                              color: zoneMeta.text_dark,
                             }}
                           >
                             {inv.booth_id}
@@ -488,7 +660,8 @@ export default function FinderApp() {
                               {inv.invention_name}
                             </h3>
                             <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
-                              {cat.short_name} • โซน {cat.zone_code}
+                              {cat.icon} {cat.category_name} • โซน{" "}
+                              {booth?.zone_code || cat.zone_code}
                             </p>
                           </div>
                         </div>
@@ -500,7 +673,7 @@ export default function FinderApp() {
                             handleLocateOnMap(inv.booth_id);
                           }}
                           title={`ดูตำแหน่งบูธ ${inv.booth_id} บนแผนผัง`}
-                          className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-stone-800 text-brand-600 dark:text-amber-300 hover:bg-brand-600 hover:text-white flex items-center justify-center shrink-0 transition"
+                          className="w-9 h-9 rounded-xl bg-brand-50 dark:bg-stone-800 text-brand-600 dark:text-amber-300 hover:bg-brand-600 hover:text-white flex items-center justify-center shrink-0 active:scale-90 transition-all duration-150"
                         >
                           <MapPin className="w-4 h-4" />
                         </button>
@@ -515,7 +688,9 @@ export default function FinderApp() {
           {/* ---------- CENTER + RIGHT: Interactive Map & Zone Summary ---------- */}
           <section
             className={`lg:col-span-8 bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 shadow-sm p-4 sm:p-5 ${
-              mobileTab === "search" ? "hidden lg:block" : "block"
+              mobileTab === "search"
+                ? "hidden lg:block"
+                : "block animate-fade-slide-up"
             }`}
           >
             {/* Map Header */}
@@ -546,24 +721,27 @@ export default function FinderApp() {
 
                 {/* Mobile Legend strip */}
                 <div className="flex xl:hidden flex-wrap items-center justify-center gap-1.5 pt-1">
-                  {categories.map((cat) => (
-                    <button
-                      key={cat.zone_code}
-                      type="button"
-                      onClick={() => handleSelectZone(cat.zone_code)}
-                      className="px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1"
-                      style={{
-                        backgroundColor: cat.bg_light,
-                        color: cat.text_dark,
-                      }}
-                    >
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: cat.color_hex }}
-                      />
-                      {cat.zone_code}
-                    </button>
-                  ))}
+                  {ALL_ZONES.map((zone) => {
+                    const meta = ZONE_META[zone];
+                    return (
+                      <button
+                        key={zone}
+                        type="button"
+                        onClick={() => handleSelectZone(zone)}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 active:scale-90 transition"
+                        style={{
+                          backgroundColor: meta.bg_light,
+                          color: meta.text_dark,
+                        }}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: meta.color_hex }}
+                        />
+                        {zone}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -574,15 +752,16 @@ export default function FinderApp() {
                   <h3 className="text-xs font-bold text-stone-800 dark:text-stone-200 mb-3">
                     โซนจัดแสดง
                   </h3>
-                  <div className="space-y-2">
-                    {categories.map((cat) => {
-                      const active = selectedZone === cat.zone_code;
+                  <div className="space-y-1.5">
+                    {ALL_ZONES.map((zone) => {
+                      const meta = ZONE_META[zone];
+                      const active = selectedZone === zone;
                       return (
                         <button
-                          key={cat.zone_code}
+                          key={zone}
                           type="button"
-                          onClick={() => handleSelectZone(cat.zone_code)}
-                          className={`w-full flex items-center justify-between text-xs px-2 py-1.5 rounded-lg transition ${
+                          onClick={() => handleSelectZone(zone)}
+                          className={`w-full flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg transition-all duration-150 hover:translate-x-0.5 active:scale-[0.98] ${
                             active
                               ? "bg-white dark:bg-stone-800 shadow-sm font-bold"
                               : "hover:bg-white/70 dark:hover:bg-stone-800/50"
@@ -591,12 +770,12 @@ export default function FinderApp() {
                           <span className="flex items-center gap-2 text-stone-700 dark:text-stone-200">
                             <span
                               className="w-2.5 h-2.5 rounded-full"
-                              style={{ backgroundColor: cat.color_hex }}
+                              style={{ backgroundColor: meta.color_hex }}
                             />
-                            โซน {cat.zone_code}
+                            โซน {zone}
                           </span>
                           <span className="text-stone-500 dark:text-stone-400 font-medium">
-                            {zoneCounts[cat.zone_code]} บูธ
+                            {zoneCounts[zone]} บูธ
                           </span>
                         </button>
                       );
@@ -605,8 +784,11 @@ export default function FinderApp() {
                 </div>
 
                 {/* Selected Booth Info Card */}
-                {selectedBooth && selectedBoothCategory && (
-                  <div className="rounded-2xl bg-cream-50 dark:bg-[#1a1715] border border-cream-200 dark:border-stone-800 p-4 space-y-3">
+                {selectedBooth && (
+                  <div
+                    key={selectedBooth.booth_id}
+                    className="rounded-2xl bg-cream-50 dark:bg-[#1a1715] border border-cream-200 dark:border-stone-800 p-4 space-y-3 animate-fade-slide-up"
+                  >
                     <p className="text-xs font-bold text-stone-500 dark:text-stone-400">
                       บูธที่เลือก
                     </p>
@@ -615,7 +797,7 @@ export default function FinderApp() {
                       <div
                         className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-sm shrink-0"
                         style={{
-                          backgroundColor: selectedBoothCategory.color_hex,
+                          backgroundColor: selectedBoothZoneMeta.color_hex,
                         }}
                       >
                         {selectedBooth.booth_id}
@@ -626,9 +808,11 @@ export default function FinderApp() {
                             ? selectedBoothInvention.invention_name
                             : `บูธจัดแสดง ${selectedBooth.booth_id}`}
                         </h3>
-                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                          โซน {selectedBoothCategory.zone_code} •{" "}
-                          {selectedBoothCategory.short_name}
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                          โซน {selectedBooth.zone_code}
+                          {selectedBoothCategory
+                            ? ` • ${selectedBoothCategory.icon} ${selectedBoothCategory.category_name}`
+                            : " • ยังไม่มีข้อมูลสิ่งประดิษฐ์"}
                         </p>
                       </div>
                     </div>
@@ -639,7 +823,7 @@ export default function FinderApp() {
                       style={{
                         backgroundColor: darkMode
                           ? "rgba(109, 91, 208, 0.14)"
-                          : selectedBoothCategory.bg_light,
+                          : selectedBoothZoneMeta.bg_light,
                       }}
                     >
                       <div
@@ -647,7 +831,7 @@ export default function FinderApp() {
                         style={{
                           color: darkMode
                             ? "#E5DEFF"
-                            : selectedBoothCategory.text_dark,
+                            : selectedBoothZoneMeta.text_dark,
                         }}
                       >
                         <MapPin className="w-3.5 h-3.5 shrink-0" />
@@ -658,13 +842,14 @@ export default function FinderApp() {
                         style={{
                           color: darkMode
                             ? "#D6D1E8"
-                            : selectedBoothCategory.text_dark,
+                            : selectedBoothZoneMeta.text_dark,
                         }}
                       >
                         {selectedBooth.direction_hint}
                       </p>
                       <p className="text-[11px] opacity-75 pt-1 text-stone-600 dark:text-stone-400">
-                        เส้นประแสดงเส้นทางบนแผนผัง • {selectedBoothCategory.reg_desk}
+                        เส้นประแสดงเส้นทางบนแผนผัง •{" "}
+                        {selectedBoothZoneMeta.reg_desk}
                       </p>
                     </div>
 
@@ -672,7 +857,7 @@ export default function FinderApp() {
                       <button
                         type="button"
                         onClick={() => setDetailInvention(selectedBoothInvention)}
-                        className="w-full py-2.5 rounded-xl bg-white dark:bg-stone-800 border border-cream-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:border-brand-500 transition"
+                        className="w-full py-2.5 rounded-xl bg-white dark:bg-stone-800 border border-cream-200 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:border-brand-500 active:scale-[0.98] transition-all"
                       >
                         ดูรายละเอียดสิ่งประดิษฐ์เพิ่มเติม
                       </button>
@@ -697,7 +882,7 @@ export default function FinderApp() {
               href="/admin"
               aria-label="ผู้ดูแลระบบ"
               title="ผู้ดูแลระบบ"
-              className="p-1.5 rounded-lg text-stone-400/60 hover:text-brand-600 dark:hover:text-amber-300 hover:bg-cream-200/60 dark:hover:bg-stone-800 transition"
+              className="p-1.5 rounded-lg text-stone-400/60 hover:text-brand-600 dark:hover:text-amber-300 hover:bg-cream-200/60 dark:hover:bg-stone-800 active:scale-90 transition"
             >
               <Lock className="w-3.5 h-3.5" />
             </Link>
@@ -711,9 +896,9 @@ export default function FinderApp() {
           <button
             type="button"
             onClick={() => setMobileTab("search")}
-            className={`py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition ${
+            className={`py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold active:scale-95 transition-all duration-150 ${
               mobileTab === "search"
-                ? "bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-amber-300"
+                ? "bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-amber-300 shadow-sm"
                 : "text-stone-500 dark:text-stone-400"
             }`}
           >
@@ -723,9 +908,9 @@ export default function FinderApp() {
           <button
             type="button"
             onClick={() => setMobileTab("map")}
-            className={`py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition ${
+            className={`py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold active:scale-95 transition-all duration-150 ${
               mobileTab === "map"
-                ? "bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-amber-300"
+                ? "bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-amber-300 shadow-sm"
                 : "text-stone-500 dark:text-stone-400"
             }`}
           >
