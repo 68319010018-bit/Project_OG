@@ -1,0 +1,646 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  QrCode,
+  MapPin,
+  CheckCircle2,
+  CircleDashed,
+  Navigation,
+} from "lucide-react";
+import { Booth, Category, Invention, ZoneCode } from "@/types/database";
+import { getWalkingSteps } from "@/data/mockData";
+
+interface AdminBoothMapProps {
+  booths: Booth[];
+  categories: Category[];
+  inventions: Invention[];
+  onAddAtBooth: (boothId: string) => void;
+  onEditInvention: (inv: Invention) => void;
+  onDeleteInvention: (id: number) => void;
+  onOpenBoothQr: (boothId: string, label: string) => void;
+}
+
+const ZONE_COLOR: Record<
+  ZoneCode,
+  { solid: string; soft: string; border: string; text: string }
+> = {
+  A: { solid: "#6D5BD0", soft: "#EFEBFD", border: "#9B8CE6", text: "#4836A8" },
+  B: { solid: "#0E94A8", soft: "#E0F5F9", border: "#55C0D1", text: "#0B5F6D" },
+  C: { solid: "#2563EB", soft: "#E3EEFF", border: "#6DA0FA", text: "#184196" },
+  D: { solid: "#16A34A", soft: "#E1F7E9", border: "#5FD188", text: "#125E32" },
+  E: { solid: "#CA8A04", soft: "#FDF7D6", border: "#E0BD42", text: "#725B00" },
+  F: { solid: "#EA580C", soft: "#FDEEE0", border: "#F49C66", text: "#8B4309" },
+  G: { solid: "#DC2626", soft: "#FDE7E5", border: "#F08178", text: "#8F2418" },
+};
+
+const ALL_ZONES: ZoneCode[] = ["A", "B", "C", "D", "E", "F", "G"];
+
+export default function AdminBoothMap({
+  booths,
+  categories,
+  inventions,
+  onAddAtBooth,
+  onEditInvention,
+  onDeleteInvention,
+  onOpenBoothQr,
+}: AdminBoothMapProps) {
+  const [selectedBoothId, setSelectedBoothId] = useState<string>("A05");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OCCUPIED" | "EMPTY">(
+    "ALL"
+  );
+  const [zoneFilter, setZoneFilter] = useState<ZoneCode | "ALL">("ALL");
+  const [hoveredBoothId, setHoveredBoothId] = useState<string | null>(null);
+
+  const inventionByBooth = useMemo(() => {
+    const map: Record<string, Invention> = {};
+    inventions.forEach((inv) => {
+      map[inv.booth_id] = inv;
+    });
+    return map;
+  }, [inventions]);
+
+  const categoryMap = useMemo(() => {
+    const map: Record<number, Category> = {};
+    categories.forEach((c) => {
+      map[c.category_id] = c;
+    });
+    return map;
+  }, [categories]);
+
+  const zoneSummary = useMemo(() => {
+    return ALL_ZONES.map((zone) => {
+      const zoneBooths = booths.filter((b) => b.zone_code === zone);
+      const occupied = zoneBooths.filter((b) =>
+        Boolean(inventionByBooth[b.booth_id])
+      ).length;
+      return {
+        zone,
+        total: zoneBooths.length,
+        occupied,
+        empty: zoneBooths.length - occupied,
+      };
+    });
+  }, [booths, inventionByBooth]);
+
+  const emptyBooths = useMemo(() => {
+    return booths.filter(
+      (b) =>
+        !inventionByBooth[b.booth_id] &&
+        (zoneFilter === "ALL" || b.zone_code === zoneFilter)
+    );
+  }, [booths, inventionByBooth, zoneFilter]);
+
+  const occupiedCount = useMemo(
+    () => booths.filter((b) => Boolean(inventionByBooth[b.booth_id])).length,
+    [booths, inventionByBooth]
+  );
+
+  const selectedBooth =
+    booths.find((b) => b.booth_id === selectedBoothId) || booths[0];
+  const selectedInvention = selectedBooth
+    ? inventionByBooth[selectedBooth.booth_id] || null
+    : null;
+  const selectedCategory = selectedInvention
+    ? categoryMap[selectedInvention.category_id] || null
+    : null;
+  const hoveredBooth =
+    booths.find((b) => b.booth_id === hoveredBoothId) || null;
+  const selectedSteps = selectedBooth ? getWalkingSteps(selectedBooth) : [];
+
+  return (
+    <div className="space-y-4">
+      {/* Zone Occupancy Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+        {zoneSummary.map((z) => {
+          const c = ZONE_COLOR[z.zone];
+          const active = zoneFilter === z.zone;
+          return (
+            <button
+              key={z.zone}
+              type="button"
+              onClick={() =>
+                setZoneFilter((prev) => (prev === z.zone ? "ALL" : z.zone))
+              }
+              className={`rounded-xl p-2.5 text-left border transition-all active:scale-95 ${
+                active
+                  ? "bg-white dark:bg-stone-800 shadow-md ring-2"
+                  : "bg-white/90 dark:bg-[#221f1c] border-cream-200 dark:border-stone-800 hover:border-stone-400"
+              }`}
+              style={
+                active
+                  ? { borderColor: c.solid, boxShadow: `0 0 0 2px ${c.solid}33` }
+                  : undefined
+              }
+            >
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-stone-800 dark:text-stone-100">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: c.solid }}
+                  />
+                  โซน {z.zone}
+                </span>
+                <span className="text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                  {z.occupied}/{z.total}
+                </span>
+              </div>
+              <p className="text-[10px] text-stone-500 dark:text-stone-400 mt-1">
+                ว่าง {z.empty} บูธ
+              </p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Main Map + Detailed Inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left: Detailed 84-booth Admin Map */}
+        <div className="xl:col-span-8 bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-stone-900 dark:text-white">
+                แผนผังควบคุมบูธทั้งหมด (Admin Map)
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                สีเข้ม = มีสิ่งประดิษฐ์แล้ว • เส้นประ = บูธว่าง (คลิกบูธเพื่อจัดการได้ทันที)
+              </p>
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center gap-1.5 bg-cream-100 dark:bg-stone-900 p-1 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setStatusFilter("ALL")}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                  statusFilter === "ALL"
+                    ? "bg-white dark:bg-stone-800 text-stone-900 dark:text-white shadow-sm"
+                    : "text-stone-500"
+                }`}
+              >
+                ทั้งหมด ({booths.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("OCCUPIED")}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                  statusFilter === "OCCUPIED"
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "text-stone-500"
+                }`}
+              >
+                มีข้อมูล ({occupiedCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusFilter("EMPTY")}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
+                  statusFilter === "EMPTY"
+                    ? "bg-amber-600 text-white shadow-sm"
+                    : "text-stone-500"
+                }`}
+              >
+                ว่าง ({booths.length - occupiedCount})
+              </button>
+            </div>
+          </div>
+
+          {/* Map Canvas */}
+          <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 p-2 sm:p-3 map-dot-grid overflow-hidden">
+            {/* Hover Tooltip */}
+            {hoveredBooth && (
+              <div className="pointer-events-none hidden sm:flex absolute top-3 left-3 z-20 items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-900/90 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold shadow-lg animate-menu-pop max-w-[300px]">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: ZONE_COLOR[hoveredBooth.zone_code].solid,
+                  }}
+                />
+                <span className="font-bold shrink-0">{hoveredBooth.booth_id}</span>
+                <span className="opacity-60">•</span>
+                <span className="truncate">
+                  {inventionByBooth[hoveredBooth.booth_id]
+                    ? inventionByBooth[hoveredBooth.booth_id].invention_name
+                    : "บูธว่าง (คลิกเพื่อเพิ่มสิ่งประดิษฐ์)"}
+                </span>
+              </div>
+            )}
+
+            <svg
+              viewBox="0 0 706 610"
+              className="w-full h-auto select-none"
+              role="img"
+              aria-label="แผนผังควบคุมบูธสำหรับแอดมิน"
+            >
+              {/* Stage */}
+              <rect
+                x="253"
+                y="18"
+                width="200"
+                height="34"
+                rx="10"
+                className="fill-[#4B392B] dark:fill-[#5E4938]"
+              />
+              <text
+                x="353"
+                y="40"
+                textAnchor="middle"
+                className="fill-white text-[14px] font-semibold"
+              >
+                เวที
+              </text>
+
+              <rect
+                x="220"
+                y="62"
+                width="266"
+                height="20"
+                rx="6"
+                className="fill-[#E7D4BA] dark:fill-[#493D30]"
+              />
+              <text
+                x="353"
+                y="76"
+                textAnchor="middle"
+                className="fill-[#6B5034] dark:fill-[#E5CFAF] text-[11px] font-medium"
+              >
+                ที่นั่งรับรอง
+              </text>
+
+              <rect
+                x="160"
+                y="90"
+                width="386"
+                height="20"
+                rx="6"
+                className="fill-[#ECE7DE] dark:fill-[#332E29]"
+              />
+              <text
+                x="353"
+                y="104"
+                textAnchor="middle"
+                className="fill-[#746A5E] dark:fill-[#BFB6AA] text-[10.5px] font-medium"
+              >
+                ที่นั่งพิธีเปิด • 50 ที่นั่ง
+              </text>
+
+              {/* Selected Booth Radar Ripple */}
+              {selectedBooth && (
+                <circle
+                  key={`admin-radar-${selectedBooth.booth_id}`}
+                  cx={selectedBooth.pos_x + 20}
+                  cy={selectedBooth.pos_y + 15}
+                  r="18"
+                  fill="none"
+                  stroke={ZONE_COLOR[selectedBooth.zone_code].solid}
+                  strokeWidth="3"
+                  className="animate-radar-ripple pointer-events-none"
+                />
+              )}
+
+              {/* All 84 Booths */}
+              {booths.map((booth) => {
+                const inv = inventionByBooth[booth.booth_id];
+                const isOccupied = Boolean(inv);
+                const isSelected = booth.booth_id === selectedBoothId;
+                const zoneMatch =
+                  zoneFilter === "ALL" || booth.zone_code === zoneFilter;
+                const statusMatch =
+                  statusFilter === "ALL" ||
+                  (statusFilter === "OCCUPIED" && isOccupied) ||
+                  (statusFilter === "EMPTY" && !isOccupied);
+                const dimmed = (!zoneMatch || !statusMatch) && !isSelected;
+                const col = ZONE_COLOR[booth.zone_code];
+
+                return (
+                  <g
+                    key={booth.booth_id}
+                    onClick={() => setSelectedBoothId(booth.booth_id)}
+                    onMouseEnter={() => setHoveredBoothId(booth.booth_id)}
+                    onMouseLeave={() =>
+                      setHoveredBoothId((prev) =>
+                        prev === booth.booth_id ? null : prev
+                      )
+                    }
+                    className="cursor-pointer transition-opacity duration-150"
+                    style={{ opacity: dimmed ? 0.18 : 1 }}
+                  >
+                    <rect
+                      x={booth.pos_x}
+                      y={booth.pos_y}
+                      width="40"
+                      height="30"
+                      rx="6"
+                      fill={isOccupied ? col.solid : col.soft}
+                      stroke={isSelected ? "#111827" : col.border}
+                      strokeWidth={isSelected ? "2.8" : isOccupied ? "0" : "1.5"}
+                      strokeDasharray={
+                        isOccupied || isSelected ? undefined : "4 2.5"
+                      }
+                      className="transition-all duration-150 hover:brightness-95"
+                    />
+                    <text
+                      x={booth.pos_x + 20}
+                      y={booth.pos_y + 19}
+                      textAnchor="middle"
+                      fill={isOccupied ? "#ffffff" : col.text}
+                      className="text-[11px] font-bold pointer-events-none"
+                    >
+                      {booth.booth_id}
+                    </text>
+
+                    {/* Green status dot for occupied booths */}
+                    {isOccupied && (
+                      <circle
+                        cx={booth.pos_x + 36}
+                        cy={booth.pos_y + 4}
+                        r="4.5"
+                        fill="#10B981"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                        className="pointer-events-none"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Registration desks & Entrance */}
+              <rect
+                x="44"
+                y="550"
+                width="210"
+                height="26"
+                rx="8"
+                className="fill-[#E9DEC9] dark:fill-[#383028]"
+              />
+              <text
+                x="149"
+                y="567"
+                textAnchor="middle"
+                className="fill-[#705B43] dark:fill-[#D7C4AB] text-[11px] font-semibold"
+              >
+                ลงทะเบียน 1–3
+              </text>
+
+              <rect
+                x="452"
+                y="550"
+                width="210"
+                height="26"
+                rx="8"
+                className="fill-[#E9DEC9] dark:fill-[#383028]"
+              />
+              <text
+                x="557"
+                y="567"
+                textAnchor="middle"
+                className="fill-[#705B43] dark:fill-[#D7C4AB] text-[11px] font-semibold"
+              >
+                ลงทะเบียน 4–7
+              </text>
+
+              <rect
+                x="293"
+                y="568"
+                width="124"
+                height="30"
+                rx="10"
+                className="fill-[#4B392B] dark:fill-[#5E4938]"
+              />
+              <text
+                x="355"
+                y="587"
+                textAnchor="middle"
+                className="fill-white text-[12px] font-semibold"
+              >
+                ↑ ทางเข้า
+              </text>
+            </svg>
+          </div>
+        </div>
+
+        {/* Right: Detailed Selected Booth Inspector */}
+        {selectedBooth && (
+          <div
+            key={selectedBooth.booth_id}
+            className="xl:col-span-4 bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-5 space-y-4 shadow-sm animate-fade-slide-up"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-bold text-base shadow-sm shrink-0"
+                  style={{
+                    backgroundColor: ZONE_COLOR[selectedBooth.zone_code].solid,
+                  }}
+                >
+                  {selectedBooth.booth_id}
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-stone-900 dark:text-white">
+                    บูธ {selectedBooth.booth_id} (โซน {selectedBooth.zone_code})
+                  </h3>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-semibold mt-0.5 px-2 py-0.5 rounded-full ${
+                      selectedInvention
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    }`}
+                  >
+                    {selectedInvention ? (
+                      <>
+                        <CheckCircle2 className="w-3 h-3" />
+                        มีสิ่งประดิษฐ์แล้ว
+                      </>
+                    ) : (
+                      <>
+                        <CircleDashed className="w-3 h-3" />
+                        บูธว่าง
+                      </>
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenBoothQr(
+                    selectedBooth.booth_id,
+                    selectedInvention?.invention_name ||
+                      `บูธ ${selectedBooth.booth_id}`
+                  )
+                }
+                title="สร้าง QR Code ของบูธนี้"
+                className="p-2 rounded-xl bg-cream-100 dark:bg-stone-800 hover:bg-brand-100 text-stone-700 dark:text-stone-200 hover:text-brand-700 active:scale-90 transition"
+              >
+                <QrCode className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Technical / Location Details */}
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl bg-cream-50 dark:bg-stone-900/70 p-2.5 border border-cream-200 dark:border-stone-800">
+                <p className="text-[10px] text-stone-500">พิกัดบนแผนผัง</p>
+                <p className="font-bold text-stone-800 dark:text-stone-200 mt-0.5">
+                  X: {selectedBooth.pos_x}, Y: {selectedBooth.pos_y}
+                </p>
+              </div>
+              <div className="rounded-xl bg-cream-50 dark:bg-stone-900/70 p-2.5 border border-cream-200 dark:border-stone-800">
+                <p className="text-[10px] text-stone-500">ตำแหน่งโซน</p>
+                <p className="font-bold text-stone-800 dark:text-stone-200 mt-0.5">
+                  {selectedBooth.section === "upper"
+                    ? "แถวบน (ใกล้เวที)"
+                    : "แถวล่าง (ใกล้ทางเข้า)"}
+                </p>
+              </div>
+            </div>
+
+            {/* Invention Details OR Empty State CTA */}
+            {selectedInvention ? (
+              <div className="rounded-2xl bg-cream-50 dark:bg-stone-900/60 border border-cream-200 dark:border-stone-800 p-4 space-y-3">
+                {selectedInvention.image_url && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={selectedInvention.image_url}
+                    alt={selectedInvention.invention_name}
+                    className="w-full h-32 object-cover rounded-xl border border-cream-200 dark:border-stone-700"
+                  />
+                )}
+                <div>
+                  <p className="text-[11px] font-semibold text-stone-500">
+                    สิ่งประดิษฐ์ในบูธนี้
+                  </p>
+                  <h4 className="font-bold text-sm text-stone-900 dark:text-white mt-0.5">
+                    {selectedInvention.invention_name}
+                  </h4>
+                  {selectedCategory && (
+                    <p className="text-xs text-stone-600 dark:text-stone-300 mt-1">
+                      {selectedCategory.icon} {selectedCategory.category_name}
+                    </p>
+                  )}
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                    ทีม: {selectedInvention.team_name}
+                  </p>
+                </div>
+
+                {selectedInvention.description && (
+                  <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed line-clamp-3">
+                    {selectedInvention.description}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onEditInvention(selectedInvention)}
+                    className="py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    แก้ไขข้อมูล
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDeleteInvention(selectedInvention.invention_id)
+                    }
+                    className="py-2 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    ลบออก
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border-2 border-dashed border-cream-200 dark:border-stone-700 p-5 text-center space-y-3">
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  บูธ <strong>{selectedBooth.booth_id}</strong> ยังไม่มีข้อมูลสิ่งประดิษฐ์
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onAddAtBooth(selectedBooth.booth_id)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  เพิ่มสิ่งประดิษฐ์ลงบูธ {selectedBooth.booth_id}
+                </button>
+              </div>
+            )}
+
+            {/* Walking steps preview */}
+            <div className="rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 p-3 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-300">
+                <Navigation className="w-3.5 h-3.5" />
+                <span>เส้นทางเดินจากทางเข้า</span>
+              </div>
+              <ol className="space-y-1 text-[11px] text-amber-900/90 dark:text-amber-200/80">
+                {selectedSteps.map((s, i) => (
+                  <li key={i}>
+                    {i + 1}. {s}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Empty Booths Quick-Pick Panel */}
+      <div className="bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-amber-600" />
+            <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+              รายชื่อบูธที่ยังว่าง ({emptyBooths.length} บูธ)
+              {zoneFilter !== "ALL" && ` — เฉพาะโซน ${zoneFilter}`}
+            </h3>
+          </div>
+          {zoneFilter !== "ALL" && (
+            <button
+              type="button"
+              onClick={() => setZoneFilter("ALL")}
+              className="text-xs font-semibold text-brand-600 hover:underline"
+            >
+              แสดงทุกโซน
+            </button>
+          )}
+        </div>
+
+        {emptyBooths.length === 0 ? (
+          <p className="text-xs text-emerald-600 font-semibold">
+            ทุกบูธในโซนนี้มีข้อมูลครบแล้ว!
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
+            {emptyBooths.map((b) => {
+              const col = ZONE_COLOR[b.zone_code];
+              const isSelected = b.booth_id === selectedBoothId;
+              return (
+                <button
+                  key={b.booth_id}
+                  type="button"
+                  onClick={() => setSelectedBoothId(b.booth_id)}
+                  onDoubleClick={() => onAddAtBooth(b.booth_id)}
+                  title={`คลิกเพื่อดูบูธ ${b.booth_id} หรือดับเบิลคลิกเพื่อเพิ่มข้อมูล`}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all active:scale-90 ${
+                    isSelected ? "ring-2 ring-stone-900 dark:ring-white" : ""
+                  }`}
+                  style={{
+                    backgroundColor: col.soft,
+                    color: col.text,
+                    borderColor: col.border,
+                  }}
+                >
+                  {b.booth_id}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

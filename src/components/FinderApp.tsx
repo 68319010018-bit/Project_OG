@@ -14,12 +14,20 @@ import {
   Lock,
   X,
   Check,
+  Share2,
+  CheckCircle2,
 } from "lucide-react";
 import BoothMap from "@/components/BoothMap";
 import InventionDetailModal from "@/components/InventionDetailModal";
 import PwaInstallButton from "@/components/PwaInstallButton";
+import CountUp from "@/components/CountUp";
 import { fetchAllExhibitionData } from "@/lib/supabase";
-import { BOOTHS, CATEGORIES, INITIAL_INVENTIONS } from "@/data/mockData";
+import {
+  BOOTHS,
+  CATEGORIES,
+  INITIAL_INVENTIONS,
+  getWalkingSteps,
+} from "@/data/mockData";
 import { Booth, Category, Invention, ZoneCode } from "@/types/database";
 
 const ZONE_META: Record<
@@ -77,6 +85,7 @@ export default function FinderApp() {
   const [booths, setBooths] = useState<Booth[]>(BOOTHS);
   const [inventions, setInventions] = useState<Invention[]>(INITIAL_INVENTIONS);
   const [dataSource, setDataSource] = useState<"supabase" | "demo">("demo");
+  const [isLoading, setIsLoading] = useState(true);
 
   const [query, setQuery] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | "ALL">(
@@ -100,13 +109,38 @@ export default function FinderApp() {
   // Dark mode state
   const [darkMode, setDarkMode] = useState(false);
 
+  // Floating toast state
+  const [toastMessage, setToastMessage] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(""), 2800);
+  };
+
   useEffect(() => {
-    fetchAllExhibitionData().then((res) => {
-      setCategories(res.categories);
-      setBooths(res.booths);
-      setInventions(res.inventions);
-      setDataSource(res.source);
-    });
+    // Support direct booth deep-link: /?booth=A05
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const boothParam = params.get("booth")?.trim().toUpperCase();
+      if (boothParam && BOOTHS.some((b) => b.booth_id === boothParam)) {
+        setSelectedBoothId(boothParam);
+        setMobileTab("map");
+        showToast(`กำลังนำทางไปยังบูธ ${boothParam}`);
+      }
+    }
+
+    fetchAllExhibitionData()
+      .then((res) => {
+        setCategories(res.categories);
+        setBooths(res.booths);
+        setInventions(res.inventions);
+        setDataSource(res.source);
+      })
+      .finally(() => {
+        setIsLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -190,6 +224,18 @@ export default function FinderApp() {
     });
   }, [inventions, query, selectedCategoryId, selectedZone, categoryMap, boothMap]);
 
+  // Highlight booths belonging to the selected Category on the map
+  const highlightedBoothIds = useMemo(() => {
+    if (selectedCategoryId === "ALL") return null;
+    const set = new Set<string>();
+    inventions.forEach((inv) => {
+      if (inv.category_id === selectedCategoryId) {
+        set.add(inv.booth_id);
+      }
+    });
+    return set;
+  }, [inventions, selectedCategoryId]);
+
   const activeCategoryObj =
     selectedCategoryId !== "ALL" ? categoryMap[selectedCategoryId] || null : null;
 
@@ -204,9 +250,17 @@ export default function FinderApp() {
   const selectedBoothCategory = selectedBoothInvention
     ? categoryMap[selectedBoothInvention.category_id] || null
     : null;
+  const selectedBoothSteps = selectedBooth ? getWalkingSteps(selectedBooth) : [];
 
   const handleSelectCategory = (catId: number | "ALL") => {
-    setSelectedCategoryId((prev) => (prev === catId ? "ALL" : catId));
+    setSelectedCategoryId((prev) => {
+      const next = prev === catId ? "ALL" : catId;
+      if (next !== "ALL") {
+        const c = categoryMap[next];
+        if (c) showToast(`กรองหมวดหมู่: ${c.icon} ${c.category_name}`);
+      }
+      return next;
+    });
     setIsCategoryMenuOpen(false);
   };
 
@@ -227,6 +281,16 @@ export default function FinderApp() {
 
   const handleMapBoothClick = (boothId: string) => {
     setSelectedBoothId(boothId);
+  };
+
+  const handleCopyBoothLink = async (boothId: string) => {
+    const url = `${window.location.origin}/?booth=${encodeURIComponent(boothId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast(`คัดลอกลิงก์บูธ ${boothId} แล้ว พร้อมแชร์ใน LINE!`);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -304,7 +368,7 @@ export default function FinderApp() {
             </div>
           </div>
 
-          {/* Title & Stats */}
+          {/* Title & Stats with Count-Up */}
           <div className="mt-5 lg:mt-4 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -315,28 +379,30 @@ export default function FinderApp() {
               </p>
             </div>
 
-            {/* Stats */}
             <div className="flex items-center divide-x divide-white/25 lg:mr-36">
               <div className="pr-4 lg:pr-6">
-                <span className="text-lg lg:text-2xl font-bold text-amber-200">
-                  {booths.length}
-                </span>
+                <CountUp
+                  value={booths.length}
+                  className="text-lg lg:text-2xl font-bold text-amber-200"
+                />
                 <span className="ml-1.5 lg:ml-0 lg:block text-xs text-white/85">
                   บูธ
                 </span>
               </div>
               <div className="px-4 lg:px-6">
-                <span className="text-lg lg:text-2xl font-bold text-amber-200">
-                  {categories.length}
-                </span>
+                <CountUp
+                  value={categories.length}
+                  className="text-lg lg:text-2xl font-bold text-amber-200"
+                />
                 <span className="ml-1.5 lg:ml-0 lg:block text-xs text-white/85">
                   หมวดหมู่
                 </span>
               </div>
               <div className="pl-4 lg:pl-6">
-                <span className="text-lg lg:text-2xl font-bold text-amber-200">
-                  7
-                </span>
+                <CountUp
+                  value={7}
+                  className="text-lg lg:text-2xl font-bold text-amber-200"
+                />
                 <span className="ml-1.5 lg:ml-0 lg:block text-xs text-white/85">
                   โซน
                 </span>
@@ -433,7 +499,7 @@ export default function FinderApp() {
                 </button>
               </div>
 
-              {/* Hidden Category Menu Popover (Figma Category Menu style) */}
+              {/* Hidden Category Menu Popover */}
               {isCategoryMenuOpen && (
                 <div className="absolute left-0 right-0 mt-2.5 z-40 rounded-3xl bg-white dark:bg-[#231d19] border border-cream-200 dark:border-[#3c312b] shadow-2xl p-4 sm:p-5 animate-menu-pop">
                   <div className="flex items-start justify-between gap-2 mb-3.5">
@@ -456,7 +522,6 @@ export default function FinderApp() {
                   </div>
 
                   <div className="space-y-1.5">
-                    {/* All categories option */}
                     <button
                       type="button"
                       onClick={() => {
@@ -478,7 +543,6 @@ export default function FinderApp() {
                       )}
                     </button>
 
-                    {/* 7 Specific Categories */}
                     {categories.map((cat) => {
                       const isActive = selectedCategoryId === cat.category_id;
                       return (
@@ -514,7 +578,7 @@ export default function FinderApp() {
               )}
             </div>
 
-            {/* Active Category Chip (shown when a category is selected) */}
+            {/* Active Category Chip */}
             {activeCategoryObj && (
               <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#221f1c] border border-cream-200 dark:border-stone-800 shadow-sm animate-fade-slide-up">
                 <div className="flex items-center gap-2 min-w-0 text-xs font-semibold text-stone-800 dark:text-stone-100">
@@ -588,20 +652,38 @@ export default function FinderApp() {
               </div>
             </div>
 
-            {/* Invention List */}
+            {/* Invention List (with Skeleton Loading + Staggered Reveal) */}
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-stone-900 dark:text-white">
                   สำรวจสิ่งประดิษฐ์
                 </h2>
                 <span className="text-[11px] text-stone-500 dark:text-stone-400">
-                  {dataSource === "demo"
+                  {isLoading
+                    ? "กำลังโหลด..."
+                    : dataSource === "demo"
                     ? `ข้อมูลตัวอย่าง (${filteredInventions.length})`
                     : `ทั้งหมด ${filteredInventions.length} รายการ`}
                 </span>
               </div>
 
-              {filteredInventions.length === 0 ? (
+              {isLoading ? (
+                <div className="space-y-2.5">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div
+                      key={n}
+                      className="flex items-center gap-3 bg-white dark:bg-[#221f1c] rounded-2xl p-3 border border-cream-200 dark:border-stone-800"
+                    >
+                      <div className="w-12 h-11 rounded-xl animate-shimmer shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-3.5 w-3/4 rounded-md animate-shimmer" />
+                        <div className="h-2.5 w-1/2 rounded-md animate-shimmer" />
+                      </div>
+                      <div className="w-9 h-9 rounded-xl animate-shimmer shrink-0" />
+                    </div>
+                  ))}
+                </div>
+              ) : filteredInventions.length === 0 ? (
                 <div className="rounded-2xl bg-white dark:bg-[#221f1c] border border-cream-200 dark:border-stone-800 p-6 text-center space-y-3 animate-fade-slide-up">
                   <p className="text-sm font-semibold text-stone-700 dark:text-stone-200">
                     ไม่พบสิ่งประดิษฐ์ที่ค้นหา
@@ -619,7 +701,7 @@ export default function FinderApp() {
                 </div>
               ) : (
                 <div className="space-y-2.5 lg:max-h-[480px] lg:overflow-y-auto lg:pr-1">
-                  {filteredInventions.map((inv) => {
+                  {filteredInventions.map((inv, idx) => {
                     const cat = categoryMap[inv.category_id] || categories[0];
                     const booth = boothMap[inv.booth_id];
                     const zoneMeta = booth
@@ -629,17 +711,17 @@ export default function FinderApp() {
                     return (
                       <div
                         key={inv.invention_id}
+                        style={{ animationDelay: `${Math.min(idx * 45, 360)}ms` }}
                         onClick={() => {
                           setSelectedBoothId(inv.booth_id);
                           setDetailInvention(inv);
                         }}
-                        className={`group relative flex items-center justify-between gap-3 bg-white dark:bg-[#221f1c] rounded-2xl p-3 border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] shadow-sm hover:shadow-md ${
+                        className={`group relative flex items-center justify-between gap-3 bg-white dark:bg-[#221f1c] rounded-2xl p-3 border cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.99] shadow-sm hover:shadow-md animate-fade-slide-up ${
                           isSelected
                             ? "border-brand-500 ring-2 ring-brand-500/25"
                             : "border-cream-200 dark:border-stone-800"
                         }`}
                       >
-                        {/* Colored left accent bar */}
                         <span
                           className="absolute left-0 top-3 bottom-3 w-1 rounded-r-full transition-all duration-200 group-hover:w-1.5"
                           style={{ backgroundColor: zoneMeta.color_hex }}
@@ -714,8 +796,10 @@ export default function FinderApp() {
                 <BoothMap
                   booths={booths}
                   categories={categories}
+                  inventions={inventions}
                   selectedBoothId={selectedBoothId}
                   activeZone={selectedZone}
+                  highlightedBoothIds={highlightedBoothIds}
                   onSelectBooth={handleMapBoothClick}
                 />
 
@@ -747,7 +831,6 @@ export default function FinderApp() {
 
               {/* Right Sidebar (Desktop Zone List + Selected Booth Details) */}
               <div className="xl:col-span-4 space-y-4">
-                {/* Zone breakdown card (Desktop) */}
                 <div className="hidden xl:block rounded-2xl bg-cream-50 dark:bg-[#1a1715] border border-cream-200 dark:border-stone-800 p-4">
                   <h3 className="text-xs font-bold text-stone-800 dark:text-stone-200 mb-3">
                     โซนจัดแสดง
@@ -783,15 +866,26 @@ export default function FinderApp() {
                   </div>
                 </div>
 
-                {/* Selected Booth Info Card */}
+                {/* Selected Booth Info Card with Step-by-step Walking Directions */}
                 {selectedBooth && (
                   <div
                     key={selectedBooth.booth_id}
                     className="rounded-2xl bg-cream-50 dark:bg-[#1a1715] border border-cream-200 dark:border-stone-800 p-4 space-y-3 animate-fade-slide-up"
                   >
-                    <p className="text-xs font-bold text-stone-500 dark:text-stone-400">
-                      บูธที่เลือก
-                    </p>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold text-stone-500 dark:text-stone-400">
+                        บูธที่เลือก
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyBoothLink(selectedBooth.booth_id)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 dark:text-amber-300 hover:underline active:scale-95 transition"
+                        title="คัดลอกลิงก์บูธนี้"
+                      >
+                        <Share2 className="w-3 h-3" />
+                        <span>แชร์ลิงก์</span>
+                      </button>
+                    </div>
 
                     <div className="flex items-center gap-3">
                       <div
@@ -817,9 +911,9 @@ export default function FinderApp() {
                       </div>
                     </div>
 
-                    {/* Walking directions box */}
+                    {/* Step-by-step walking directions box (1 -> 2 -> 3) */}
                     <div
-                      className="rounded-xl p-3 space-y-1.5"
+                      className="rounded-xl p-3 space-y-2"
                       style={{
                         backgroundColor: darkMode
                           ? "rgba(109, 91, 208, 0.14)"
@@ -835,20 +929,32 @@ export default function FinderApp() {
                         }}
                       >
                         <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        <span>จากทางเข้าไปยัง {selectedBooth.booth_id}</span>
+                        <span>วิธีเดินไปยัง {selectedBooth.booth_id}</span>
                       </div>
-                      <p
-                        className="text-xs leading-relaxed"
-                        style={{
-                          color: darkMode
-                            ? "#D6D1E8"
-                            : selectedBoothZoneMeta.text_dark,
-                        }}
-                      >
-                        {selectedBooth.direction_hint}
-                      </p>
-                      <p className="text-[11px] opacity-75 pt-1 text-stone-600 dark:text-stone-400">
-                        เส้นประแสดงเส้นทางบนแผนผัง •{" "}
+                      <ol className="space-y-1.5">
+                        {selectedBoothSteps.map((step, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-start gap-2 text-xs leading-snug"
+                            style={{
+                              color: darkMode
+                                ? "#D6D1E8"
+                                : selectedBoothZoneMeta.text_dark,
+                            }}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 text-white"
+                              style={{
+                                backgroundColor: selectedBoothZoneMeta.color_hex,
+                              }}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span>{step}</span>
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="text-[11px] opacity-75 pt-0.5 text-stone-600 dark:text-stone-400">
                         {selectedBoothZoneMeta.reg_desk}
                       </p>
                     </div>
@@ -890,15 +996,24 @@ export default function FinderApp() {
         </div>
       </footer>
 
-      {/* ================= MOBILE BOTTOM NAVIGATION ================= */}
+      {/* ================= MOBILE BOTTOM NAVIGATION (Sliding Active Pill) ================= */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#1c1916]/95 backdrop-blur border-t border-cream-200 dark:border-stone-800 px-4 py-2">
-        <div className="grid grid-cols-2 gap-2 max-w-md mx-auto">
+        <div className="relative grid grid-cols-2 max-w-md mx-auto p-1 rounded-2xl bg-cream-100/80 dark:bg-stone-900/80">
+          {/* Sliding pill indicator */}
+          <div
+            aria-hidden="true"
+            className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-xl bg-white dark:bg-brand-900/60 shadow-sm transition-transform duration-200 ease-out"
+            style={{
+              transform:
+                mobileTab === "search" ? "translateX(0%)" : "translateX(100%)",
+            }}
+          />
           <button
             type="button"
             onClick={() => setMobileTab("search")}
-            className={`py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold active:scale-95 transition-all duration-150 ${
+            className={`relative z-10 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-colors ${
               mobileTab === "search"
-                ? "bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-amber-300 shadow-sm"
+                ? "text-brand-700 dark:text-amber-200"
                 : "text-stone-500 dark:text-stone-400"
             }`}
           >
@@ -908,9 +1023,9 @@ export default function FinderApp() {
           <button
             type="button"
             onClick={() => setMobileTab("map")}
-            className={`py-2.5 rounded-xl flex items-center justify-center gap-2 text-xs font-bold active:scale-95 transition-all duration-150 ${
+            className={`relative z-10 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-colors ${
               mobileTab === "map"
-                ? "bg-brand-50 dark:bg-brand-900/40 text-brand-700 dark:text-amber-300 shadow-sm"
+                ? "text-brand-700 dark:text-amber-200"
                 : "text-stone-500 dark:text-stone-400"
             }`}
           >
@@ -919,6 +1034,14 @@ export default function FinderApp() {
           </button>
         </div>
       </nav>
+
+      {/* ================= FLOATING TOAST NOTIFICATION ================= */}
+      {toastMessage && (
+        <div className="fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-xs sm:max-w-sm rounded-2xl bg-stone-900/95 dark:bg-stone-100 text-white dark:text-stone-900 px-4 py-3 text-xs font-semibold shadow-xl flex items-center gap-2 animate-toast-pop">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
 
       {/* ================= DETAIL MODAL ================= */}
       <InventionDetailModal
@@ -929,6 +1052,9 @@ export default function FinderApp() {
         booth={detailInvention ? boothMap[detailInvention.booth_id] || null : null}
         onClose={() => setDetailInvention(null)}
         onViewOnMap={handleLocateOnMap}
+        onCopyLink={(bId) =>
+          showToast(`คัดลอกลิงก์บูธ ${bId} แล้ว พร้อมแชร์ใน LINE!`)
+        }
       />
     </div>
   );

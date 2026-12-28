@@ -1,8 +1,17 @@
 "use client";
 
-import React from "react";
-import { X, MapPin, Building2, Info, Navigation } from "lucide-react";
+import React, { useState } from "react";
+import {
+  X,
+  MapPin,
+  Building2,
+  Info,
+  Navigation,
+  Share2,
+  Check,
+} from "lucide-react";
 import { Booth, Category, Invention } from "@/types/database";
+import { getWalkingSteps } from "@/data/mockData";
 
 interface InventionDetailModalProps {
   invention: Invention | null;
@@ -10,6 +19,7 @@ interface InventionDetailModalProps {
   booth: Booth | null;
   onClose: () => void;
   onViewOnMap: (boothId: string) => void;
+  onCopyLink?: (boothId: string) => void;
 }
 
 export default function InventionDetailModal({
@@ -18,8 +28,27 @@ export default function InventionDetailModal({
   booth,
   onClose,
   onViewOnMap,
+  onCopyLink,
 }: InventionDetailModalProps) {
+  const [copied, setCopied] = useState(false);
+
   if (!invention || !category || !booth) return null;
+
+  const steps = getWalkingSteps(booth);
+
+  const handleShareClick = async () => {
+    const url = `${window.location.origin}/?booth=${encodeURIComponent(
+      booth.booth_id
+    )}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      onCopyLink?.(booth.booth_id);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   return (
     <div
@@ -41,20 +70,40 @@ export default function InventionDetailModal({
               รายละเอียดสิ่งประดิษฐ์
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="ปิดหน้าต่าง"
-            className="w-8 h-8 rounded-full bg-cream-100 dark:bg-stone-800 flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-cream-200 dark:hover:bg-stone-700 transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleShareClick}
+              title="คัดลอกลิงก์บูธนี้เพื่อแชร์"
+              className="px-2.5 h-8 rounded-full bg-cream-100 dark:bg-stone-800 hover:bg-cream-200 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 text-xs font-semibold flex items-center gap-1.5 active:scale-90 transition"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>คัดลอกแล้ว</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>แชร์บูธ</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="ปิดหน้าต่าง"
+              className="w-8 h-8 rounded-full bg-cream-100 dark:bg-stone-800 flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-cream-200 dark:hover:bg-stone-700 active:scale-90 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4">
           {/* Image / Placeholder */}
-          <div className="w-full h-44 rounded-2xl overflow-hidden bg-cream-100 dark:bg-stone-800/80 border border-cream-200 dark:border-stone-700 flex items-center justify-center">
+          <div className="w-full h-48 rounded-2xl overflow-hidden bg-cream-100 dark:bg-stone-800/80 border border-cream-200 dark:border-stone-700 flex items-center justify-center">
             {invention.image_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -71,7 +120,7 @@ export default function InventionDetailModal({
                   {booth.booth_id}
                 </div>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
-                  โซน {category.zone_code} • {category.short_name}
+                  โซน {booth.zone_code} • {category.icon} {category.category_name}
                 </p>
               </div>
             )}
@@ -113,31 +162,57 @@ export default function InventionDetailModal({
             </p>
           </div>
 
-          {/* Nearby Registration Desk & Direction */}
-          <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 p-3.5 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-amber-300">
-              <MapPin className="w-3.5 h-3.5 shrink-0" />
-              <span>จุดลงทะเบียนใกล้เคียง: {category.reg_desk}</span>
+          {/* Step-by-step Walking Directions */}
+          <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 p-3.5 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-300">
+              <Navigation className="w-3.5 h-3.5 shrink-0" />
+              <span>วิธีเดินไปยังบูธ {booth.booth_id}</span>
             </div>
-            <div className="flex items-start gap-2 text-xs text-amber-800/90 dark:text-amber-200/80">
-              <Navigation className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>{booth.direction_hint}</span>
-            </div>
+            <ol className="space-y-1.5 pl-0.5">
+              {steps.map((step, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2 text-xs text-amber-900/90 dark:text-amber-200/90"
+                >
+                  <span className="w-4 h-4 rounded-full bg-amber-600/20 dark:bg-amber-400/20 text-amber-900 dark:text-amber-200 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    {idx + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
           </div>
         </div>
 
         {/* Footer CTA */}
-        <div className="p-4 border-t border-cream-200 dark:border-stone-800 bg-cream-50/70 dark:bg-[#191614]">
+        <div className="p-4 border-t border-cream-200 dark:border-stone-800 bg-cream-50/70 dark:bg-[#191614] grid grid-cols-1 sm:grid-cols-12 gap-2">
           <button
             type="button"
             onClick={() => {
               onViewOnMap(booth.booth_id);
               onClose();
             }}
-            className="w-full py-3.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition"
+            className="sm:col-span-8 py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition"
           >
             <MapPin className="w-4 h-4" />
             <span>ดูตำแหน่งบูธ {booth.booth_id} บนแผนผัง</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleShareClick}
+            className="sm:col-span-4 py-3 px-3 rounded-xl bg-white dark:bg-stone-800 border border-cream-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 font-semibold text-xs flex items-center justify-center gap-1.5 hover:border-brand-500 active:scale-[0.98] transition"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                <span>คัดลอกแล้ว</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-3.5 h-3.5" />
+                <span>คัดลอกลิงก์</span>
+              </>
+            )}
           </button>
         </div>
       </div>

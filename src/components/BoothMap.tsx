@@ -1,15 +1,20 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Minus, Maximize2, Hand } from "lucide-react";
-import { Booth, Category, ZoneCode } from "@/types/database";
-import { getWalkingRoutePoints } from "@/data/mockData";
+import { Booth, Category, Invention, ZoneCode } from "@/types/database";
+import {
+  getWalkingRoutePathD,
+  getWalkingRoutePoints,
+} from "@/data/mockData";
 
 interface BoothMapProps {
   booths: Booth[];
   categories: Category[];
+  inventions?: Invention[];
   selectedBoothId: string | null;
   activeZone: ZoneCode | "ALL";
+  highlightedBoothIds?: Set<string> | null;
   onSelectBooth: (boothId: string) => void;
 }
 
@@ -67,16 +72,18 @@ const MAX_ZOOM = 2.4;
 export default function BoothMap({
   booths,
   categories,
+  inventions = [],
   selectedBoothId,
   activeZone,
+  highlightedBoothIds = null,
   onSelectBooth,
 }: BoothMapProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [hoveredBoothId, setHoveredBoothId] = useState<string | null>(null);
 
-  // Pointer & pinch tracking refs
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(
     new Map()
   );
@@ -92,8 +99,19 @@ export default function BoothMap({
   } | null>(null);
   const hasDraggedRef = useRef(false);
 
+  const inventionByBooth = useMemo(() => {
+    const map: Record<string, Invention> = {};
+    inventions.forEach((inv) => {
+      map[inv.booth_id] = inv;
+    });
+    return map;
+  }, [inventions]);
+
   const selectedBooth =
     booths.find((b) => b.booth_id === selectedBoothId) || null;
+
+  const hoveredBooth =
+    booths.find((b) => b.booth_id === hoveredBoothId) || null;
 
   const selectedCategory = selectedBooth
     ? categories.find((c) => c.category_id === selectedBooth.category_id)
@@ -134,7 +152,6 @@ export default function BoothMap({
     setPan({ x: 0, y: 0 });
   };
 
-  // Mouse wheel zoom (Ctrl+Wheel anytime, or Wheel when already zoomed in)
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -156,7 +173,6 @@ export default function BoothMap({
   ) => Math.hypot(p2.x - p1.x, p2.y - p1.y);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Ignore clicks on zoom buttons
     if ((e.target as HTMLElement).closest("button")) return;
 
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -186,7 +202,6 @@ export default function BoothMap({
     if (!activePointersRef.current.has(e.pointerId)) return;
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // Pinch-to-zoom with 2 fingers
     if (activePointersRef.current.size === 2 && pinchStartRef.current) {
       const pts = Array.from(activePointersRef.current.values());
       const dist = getDistance(pts[0], pts[1]);
@@ -197,7 +212,6 @@ export default function BoothMap({
       return;
     }
 
-    // Drag-to-pan with 1 finger / mouse (only capture once actually dragging while zoomed)
     if (activePointersRef.current.size === 1 && dragStartRef.current) {
       const dx = e.clientX - dragStartRef.current.x;
       const dy = e.clientY - dragStartRef.current.y;
@@ -209,7 +223,7 @@ export default function BoothMap({
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
             } catch {
-              // ignore if pointer cannot be captured
+              // ignore
             }
           }
           setPan(
@@ -247,6 +261,11 @@ export default function BoothMap({
     onSelectBooth(boothId);
   };
 
+  const routePathD = selectedBooth ? getWalkingRoutePathD(selectedBooth) : "";
+  const routeColor = selectedBooth
+    ? ZONE_FILL[selectedBooth.zone_code].active
+    : selectedCategory?.color_hex || "#6D5BD0";
+
   return (
     <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 overflow-hidden map-dot-grid">
       {/* Zoom controls floating top-right */}
@@ -256,7 +275,7 @@ export default function BoothMap({
           onClick={handleZoomIn}
           aria-label="ซูมเข้า"
           title="ซูมเข้า"
-          className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 transition"
+          className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -268,7 +287,7 @@ export default function BoothMap({
           onClick={handleZoomOut}
           aria-label="ซูมออก"
           title="ซูมออก"
-          className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 transition"
+          className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
         >
           <Minus className="w-4 h-4" />
         </button>
@@ -277,11 +296,27 @@ export default function BoothMap({
           onClick={handleReset}
           aria-label="รีเซ็ตมุมมอง"
           title="รีเซ็ตมุมมอง"
-          className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 transition"
+          className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* Desktop Hover Tooltip floating top-left */}
+      {hoveredBooth && (
+        <div className="pointer-events-none hidden sm:flex absolute top-3 left-3 z-20 items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-900/90 dark:bg-stone-100/95 text-white dark:text-stone-900 text-xs font-semibold shadow-lg backdrop-blur-sm animate-menu-pop max-w-[260px]">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: ZONE_FILL[hoveredBooth.zone_code].active }}
+          />
+          <span className="font-bold shrink-0">{hoveredBooth.booth_id}</span>
+          <span className="opacity-60">•</span>
+          <span className="truncate">
+            {inventionByBooth[hoveredBooth.booth_id]?.invention_name ||
+              `บูธว่าง (โซน ${hoveredBooth.zone_code})`}
+          </span>
+        </div>
+      )}
 
       {/* Subtle pan/zoom helper badge */}
       <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-stone-900/80 border border-cream-200/80 dark:border-stone-700/80 text-[10px] font-medium text-stone-500 dark:text-stone-400 backdrop-blur-sm">
@@ -374,7 +409,7 @@ export default function BoothMap({
               ที่นั่งพิธีเปิด • 50 ที่นั่ง
             </text>
 
-            {/* Decorative empty slots in lower B/C area like Figma */}
+            {/* Decorative empty slots in lower B/C area */}
             <rect
               x="234"
               y="460"
@@ -400,17 +435,44 @@ export default function BoothMap({
               className="fill-[#E5DED4] dark:fill-[#2C2723]"
             />
 
-            {/* Animated dashed walking path from Entrance to Selected Booth */}
+            {/* Animated dashed walking path + glowing travelling orb */}
             {selectedBooth && (
-              <g>
+              <g key={`route-${selectedBooth.booth_id}`}>
                 <polyline
                   points={getWalkingRoutePoints(selectedBooth)}
                   fill="none"
-                  stroke={selectedCategory?.color_hex || "#6D5BD0"}
+                  stroke={routeColor}
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   className="route-dash-animated"
+                />
+                {routePathD && (
+                  <circle r="5" fill={routeColor} stroke="#ffffff" strokeWidth="2">
+                    <animateMotion
+                      dur="2.2s"
+                      repeatCount="indefinite"
+                      path={routePathD}
+                    />
+                  </circle>
+                )}
+              </g>
+            )}
+
+            {/* Radar Ripple GPS Pulse behind selected booth */}
+            {selectedBooth && (
+              <g
+                key={`radar-${selectedBooth.booth_id}`}
+                className="pointer-events-none"
+              >
+                <circle
+                  cx={selectedBooth.pos_x + 20}
+                  cy={selectedBooth.pos_y + 15}
+                  r="18"
+                  fill="none"
+                  stroke={routeColor}
+                  strokeWidth="3"
+                  className="animate-radar-ripple"
                 />
               </g>
             )}
@@ -418,16 +480,29 @@ export default function BoothMap({
             {/* All 84 Booths */}
             {booths.map((booth) => {
               const isSelected = booth.booth_id === selectedBoothId;
-              const isDimmed =
-                activeZone !== "ALL" && booth.zone_code !== activeZone && !isSelected;
+              const isZoneDimmed =
+                activeZone !== "ALL" && booth.zone_code !== activeZone;
+              const isCategoryDimmed =
+                highlightedBoothIds !== null &&
+                !highlightedBoothIds.has(booth.booth_id);
+              const isDimmed = (isZoneDimmed || isCategoryDimmed) && !isSelected;
+              const isCategoryMatch =
+                highlightedBoothIds !== null &&
+                highlightedBoothIds.has(booth.booth_id);
               const style = ZONE_FILL[booth.zone_code];
 
               return (
                 <g
                   key={booth.booth_id}
                   onClick={() => handleBoothClick(booth.booth_id)}
-                  className="cursor-pointer transition-opacity duration-150"
-                  style={{ opacity: isDimmed ? 0.3 : 1 }}
+                  onMouseEnter={() => setHoveredBoothId(booth.booth_id)}
+                  onMouseLeave={() =>
+                    setHoveredBoothId((prev) =>
+                      prev === booth.booth_id ? null : prev
+                    )
+                  }
+                  className="cursor-pointer transition-opacity duration-200"
+                  style={{ opacity: isDimmed ? 0.22 : 1 }}
                 >
                   <rect
                     x={booth.pos_x}
@@ -435,7 +510,9 @@ export default function BoothMap({
                     width="40"
                     height="30"
                     rx="6"
-                    fill={isSelected ? style.active : style.pastel}
+                    fill={
+                      isSelected || isCategoryMatch ? style.active : style.pastel
+                    }
                     stroke={isSelected ? "#ffffff" : "transparent"}
                     strokeWidth={isSelected ? "2.5" : "0"}
                     className="transition-all duration-150 hover:brightness-95"
@@ -457,7 +534,9 @@ export default function BoothMap({
                     x={booth.pos_x + 20}
                     y={booth.pos_y + 19}
                     textAnchor="middle"
-                    fill={isSelected ? "#ffffff" : style.text}
+                    fill={
+                      isSelected || isCategoryMatch ? "#ffffff" : style.text
+                    }
                     className="text-[11px] font-bold pointer-events-none"
                   >
                     {booth.booth_id}
@@ -472,21 +551,19 @@ export default function BoothMap({
                 transform={`translate(${selectedBooth.pos_x + 20}, ${
                   selectedBooth.pos_y - 6
                 })`}
+                className="pointer-events-none"
               >
                 <g className="pin-bounce">
                   <circle
                     cx="0"
                     cy="-12"
                     r="11"
-                    fill={selectedCategory?.color_hex || "#6D5BD0"}
+                    fill={routeColor}
                     stroke="#ffffff"
                     strokeWidth="2.5"
                   />
                   <circle cx="0" cy="-12" r="3.5" fill="#ffffff" />
-                  <polygon
-                    points="-5,-3 5,-3 0,4"
-                    fill={selectedCategory?.color_hex || "#6D5BD0"}
-                  />
+                  <polygon points="-5,-3 5,-3 0,4" fill={routeColor} />
                 </g>
               </g>
             )}

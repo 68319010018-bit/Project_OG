@@ -371,3 +371,36 @@ export function getWalkingRoutePoints(booth: Booth): string {
   // Go up center aisle to middle cross aisle, turn horizontally toward booth column, then enter booth
   return `${entranceX},${entranceY} ${entranceX},${midAisleY} ${targetCenterX},${midAisleY} ${targetCenterX},${targetCenterY}`;
 }
+
+/**
+ * Generates an SVG path `d` string matching getWalkingRoutePoints for <animateMotion>
+ */
+export function getWalkingRoutePathD(booth: Booth): string {
+  const pts = getWalkingRoutePoints(booth).split(" ");
+  if (pts.length === 0) return "";
+  return pts.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.replace(",", " ")}`).join(" ");
+}
+
+/**
+ * Generates clear step-by-step walking directions (1 -> 2 -> 3)
+ */
+export function getWalkingSteps(booth: Booth): string[] {
+  const isLeft = booth.pos_x < 355;
+  const isFarEdge = booth.pos_x <= 60 || booth.pos_x >= 600;
+  const turnText = isLeft
+    ? isFarEdge
+      ? "เลี้ยวซ้ายสุด"
+      : "เลี้ยวซ้าย"
+    : isFarEdge
+      ? "เลี้ยวขวาสุด"
+      : "เลี้ยวขวา";
+
+  const step2 =
+    booth.section === "upper"
+      ? "เดินตรงผ่านทางเดินกลางขึ้นไปฝั่งเวที"
+      : "เดินตรงไปถึงทางเดินกลาง";
+
+  const step3 = `${turnText}ไปยังโซน ${booth.zone_code} บูธ ${booth.booth_id}`;
+
+  return ["เข้าประตูทางเข้า อาคาร 107 ปี", step2, step3];
+}
