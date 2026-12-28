@@ -81,6 +81,8 @@ export async function fetchAllExhibitionData(): Promise<{
             return {
               ...fallback,
               ...c,
+              short_name: c.category_name || fallback.short_name,
+              icon: fallback.icon,
             };
           })
         : CATEGORIES;
