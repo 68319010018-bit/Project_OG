@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Minus, Maximize2, Hand } from "lucide-react";
+import { Plus, Minus, Maximize2, Hand, Crosshair } from "lucide-react";
 import { Booth, Category, Invention, ZoneCode } from "@/types/database";
 import {
   getWalkingRoutePathD,
@@ -15,7 +15,7 @@ interface BoothMapProps {
   selectedBoothId: string | null;
   activeZone: ZoneCode | "ALL";
   highlightedBoothIds?: Set<string> | null;
-  onSelectBooth: (boothId: string) => void;
+  onSelectBooth: (boothId: string | null) => void;
 }
 
 const ZONE_FILL: Record<
@@ -107,8 +107,15 @@ export default function BoothMap({
     return map;
   }, [inventions]);
 
-  const selectedBooth =
-    booths.find((b) => b.booth_id === selectedBoothId) || null;
+  const selectedBooth = useMemo(() => {
+    if (!selectedBoothId) return null;
+    const found = booths.find((b) => b.booth_id === selectedBoothId) || null;
+    if (!found) return null;
+    if (activeZone !== "ALL" && found.zone_code !== activeZone) return null;
+    if (highlightedBoothIds !== null && !highlightedBoothIds.has(found.booth_id))
+      return null;
+    return found;
+  }, [booths, selectedBoothId, activeZone, highlightedBoothIds]);
 
   const hoveredBooth =
     booths.find((b) => b.booth_id === hoveredBoothId) || null;
@@ -145,11 +152,24 @@ export default function BoothMap({
     [clampPan]
   );
 
-  const handleZoomIn = () => updateZoom(zoom + 0.3);
-  const handleZoomOut = () => updateZoom(zoom - 0.3);
+  const handleZoomIn = () => updateZoom(zoom + 0.35);
+  const handleZoomOut = () => updateZoom(zoom - 0.35);
   const handleReset = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+  };
+
+  // Focus & zoom directly onto the selected booth
+  const handleFocusSelectedBooth = () => {
+    if (!selectedBooth || !viewportRef.current) return;
+    const el = viewportRef.current;
+    const targetZoom = 1.7;
+    const normX = (selectedBooth.pos_x + 20) / 706 - 0.5;
+    const normY = (selectedBooth.pos_y + 15) / 610 - 0.5;
+    const targetPanX = -normX * el.clientWidth * targetZoom;
+    const targetPanY = -normY * el.clientHeight * targetZoom;
+    setZoom(targetZoom);
+    setPan(clampPan(targetPanX, targetPanY, targetZoom));
   };
 
   useEffect(() => {
@@ -258,7 +278,21 @@ export default function BoothMap({
 
   const handleBoothClick = (boothId: string) => {
     if (hasDraggedRef.current) return;
-    onSelectBooth(boothId);
+    // Toggle off if clicking the same booth again
+    if (selectedBoothId === boothId) {
+      onSelectBooth(null);
+    } else {
+      onSelectBooth(boothId);
+    }
+  };
+
+  const handleDoubleClickMap = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    if (zoom > 1.1) {
+      handleReset();
+    } else {
+      updateZoom(1.7);
+    }
   };
 
   const routePathD = selectedBooth ? getWalkingRoutePathD(selectedBooth) : "";
@@ -268,7 +302,7 @@ export default function BoothMap({
 
   return (
     <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 overflow-hidden map-dot-grid">
-      {/* Zoom controls floating top-right */}
+      {/* Zoom & Focus controls floating top-right */}
       <div className="absolute top-3 right-3 z-20 flex flex-col items-center gap-1.5">
         <button
           type="button"
@@ -291,11 +325,22 @@ export default function BoothMap({
         >
           <Minus className="w-4 h-4" />
         </button>
+        {selectedBooth && (
+          <button
+            type="button"
+            onClick={handleFocusSelectedBooth}
+            aria-label="โฟกัสบูธที่เลือก"
+            title={`ซูมโฟกัสที่บูธ ${selectedBooth.booth_id}`}
+            className="w-8 h-8 rounded-lg bg-brand-600 hover:bg-brand-700 text-white shadow-sm flex items-center justify-center active:scale-90 transition"
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={handleReset}
           aria-label="รีเซ็ตมุมมอง"
-          title="รีเซ็ตมุมมอง"
+          title="รีเซ็ตมุมมอง 100%"
           className="w-8 h-8 rounded-lg bg-white/95 dark:bg-stone-800/95 border border-cream-200 dark:border-stone-700 shadow-sm flex items-center justify-center text-stone-700 dark:text-stone-200 hover:bg-brand-50 dark:hover:bg-stone-700 active:scale-90 transition"
         >
           <Maximize2 className="w-3.5 h-3.5" />
@@ -322,7 +367,9 @@ export default function BoothMap({
       <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/85 dark:bg-stone-900/80 border border-cream-200/80 dark:border-stone-700/80 text-[10px] font-medium text-stone-500 dark:text-stone-400 backdrop-blur-sm">
         <Hand className="w-3 h-3 shrink-0" />
         <span>
-          {zoom > 1 ? "ลากเพื่อเลื่อนดูแผนผัง" : "กด +/- หรือถ่าง 2 นิ้วเพื่อซูม"}
+          {zoom > 1
+            ? "ลากเพื่อเลื่อน • ดับเบิลคลิกเพื่อรีเซ็ต"
+            : "แตะบูธเพื่อดูเส้นทาง • ดับเบิลคลิกเพื่อซูม"}
         </span>
       </div>
 
@@ -333,6 +380,7 @@ export default function BoothMap({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}
         onPointerCancel={handlePointerUpOrCancel}
+        onDoubleClick={handleDoubleClickMap}
         className={`relative overflow-hidden p-2 sm:p-3 touch-none select-none ${
           zoom > 1
             ? isDragging
@@ -346,7 +394,7 @@ export default function BoothMap({
           style={{
             transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
             transformOrigin: "center center",
-            transition: isDragging ? "none" : "transform 160ms ease-out",
+            transition: isDragging ? "none" : "transform 200ms ease-out",
           }}
         >
           <svg
@@ -354,6 +402,11 @@ export default function BoothMap({
             className="w-full h-auto select-none"
             role="img"
             aria-label="แผนผังบูธจัดแสดง อาคาร 107 ปี"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !hasDraggedRef.current) {
+                onSelectBooth(null);
+              }
+            }}
           >
             {/* Stage */}
             <rect
@@ -479,13 +532,13 @@ export default function BoothMap({
 
             {/* All 84 Booths */}
             {booths.map((booth) => {
-              const isSelected = booth.booth_id === selectedBoothId;
+              const isSelected = selectedBooth?.booth_id === booth.booth_id;
               const isZoneDimmed =
                 activeZone !== "ALL" && booth.zone_code !== activeZone;
               const isCategoryDimmed =
                 highlightedBoothIds !== null &&
                 !highlightedBoothIds.has(booth.booth_id);
-              const isDimmed = (isZoneDimmed || isCategoryDimmed) && !isSelected;
+              const isDimmed = isZoneDimmed || isCategoryDimmed;
               const isCategoryMatch =
                 highlightedBoothIds !== null &&
                 highlightedBoothIds.has(booth.booth_id);
@@ -502,7 +555,7 @@ export default function BoothMap({
                     )
                   }
                   className="cursor-pointer transition-opacity duration-200"
-                  style={{ opacity: isDimmed ? 0.22 : 1 }}
+                  style={{ opacity: isDimmed ? 0.2 : 1 }}
                 >
                   <rect
                     x={booth.pos_x}
