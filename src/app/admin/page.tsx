@@ -31,6 +31,7 @@ import { Booth, Category, Invention } from "@/types/database";
 import AdminBoothMap from "@/components/AdminBoothMap";
 import QrCodeModal from "@/components/QrCodeModal";
 import CountUp from "@/components/CountUp";
+import { formatRelativeThaiTime } from "@/lib/formatTime";
 
 const ADMIN_SESSION_KEY = "project_og_admin_session_v2";
 const LOCAL_ADMIN_CREDS_KEY = "project_og_local_admin_creds_v1";
@@ -757,6 +758,37 @@ export default function AdminPage() {
           </div>
         </div>
 
+        {/* 84-Booth Progress Bar */}
+        <div className="bg-white dark:bg-[#221f1c] rounded-2xl p-4 border border-cream-200 dark:border-stone-800 shadow-sm space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-stone-800 dark:text-stone-100">
+              ความคืบหน้าการลงข้อมูลบูธนิทรรศการ
+            </span>
+            <span className="font-bold text-brand-600 dark:text-amber-300">
+              {occupiedBoothCount} / {booths.length} บูธ (
+              {booths.length > 0
+                ? Math.round((occupiedBoothCount / booths.length) * 100)
+                : 0}
+              %)
+            </span>
+          </div>
+          <div className="w-full h-3 rounded-full bg-cream-100 dark:bg-stone-800 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-brand-600 via-amber-500 to-emerald-500 transition-all duration-700 ease-out"
+              style={{
+                width: `${
+                  booths.length > 0
+                    ? Math.max(
+                        occupiedBoothCount > 0 ? 3 : 0,
+                        Math.round((occupiedBoothCount / booths.length) * 100)
+                      )
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+
         {/* View Switcher + Add Button */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center p-1 rounded-2xl bg-white dark:bg-[#221f1c] border border-cream-200 dark:border-stone-800 shadow-sm">
@@ -789,7 +821,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={() => openAddForm()}
-            className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition"
+            className="btn-shine px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm active:scale-95 transition"
           >
             <Plus className="w-4 h-4" />
             เพิ่มสิ่งประดิษฐ์
@@ -862,8 +894,13 @@ export default function AdminPage() {
                               {inv.booth_id}
                             </span>
                           </td>
-                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-stone-100">
-                            {inv.invention_name}
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-stone-900 dark:text-stone-100">
+                              {inv.invention_name}
+                            </p>
+                            <p className="text-[11px] text-stone-400 mt-0.5">
+                              {formatRelativeThaiTime(inv.updated_at)}
+                            </p>
                           </td>
                           <td className="py-3 px-4 hidden md:table-cell text-xs text-stone-600 dark:text-stone-400">
                             {cat.icon} {cat.category_name}

@@ -192,7 +192,7 @@ export default function InventionDetailModal({
               onViewOnMap(booth.booth_id);
               onClose();
             }}
-            className="sm:col-span-8 py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition"
+            className="btn-shine sm:col-span-8 py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition"
           >
             <MapPin className="w-4 h-4" />
             <span>ดูตำแหน่งบูธ {booth.booth_id} บนแผนผัง</span>

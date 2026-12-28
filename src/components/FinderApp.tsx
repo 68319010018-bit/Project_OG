@@ -16,6 +16,8 @@ import {
   Check,
   Share2,
   CheckCircle2,
+  Dices,
+  ArrowUp,
 } from "lucide-react";
 import BoothMap from "@/components/BoothMap";
 import InventionDetailModal from "@/components/InventionDetailModal";
@@ -109,6 +111,11 @@ export default function FinderApp() {
   // Dark mode state
   const [darkMode, setDarkMode] = useState(false);
 
+  // Random dice spin state & Back-to-top visibility & Left card refs
+  const [isRollingDice, setIsRollingDice] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
   // Floating toast state
   const [toastMessage, setToastMessage] = useState("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -151,6 +158,15 @@ export default function FinderApp() {
       root.classList.remove("dark");
     }
   }, [darkMode]);
+
+  // Show Back-to-Top button when scrolled down
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 280);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   // Close category menu when clicking outside
   useEffect(() => {
@@ -281,6 +297,35 @@ export default function FinderApp() {
 
   const handleMapBoothClick = (boothId: string) => {
     setSelectedBoothId(boothId);
+    // Smoothly scroll the matching invention card in the left list into view on Desktop
+    const cardEl = cardRefs.current[boothId];
+    if (cardEl && window.innerWidth >= 1024) {
+      cardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  const handleRandomBooth = () => {
+    if (inventions.length === 0) return;
+    setIsRollingDice(true);
+    setTimeout(() => setIsRollingDice(false), 480);
+
+    const pool =
+      inventions.length > 1
+        ? inventions.filter((i) => i.booth_id !== selectedBoothId)
+        : inventions;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    if (!picked) return;
+
+    setSelectedBoothId(picked.booth_id);
+    showToast(`🎲 สุ่มได้บูธ ${picked.booth_id} • ${picked.invention_name}`);
+    if (window.innerWidth < 1024) {
+      setMobileTab("map");
+    } else {
+      const cardEl = cardRefs.current[picked.booth_id];
+      if (cardEl) {
+        cardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
   };
 
   const handleCopyBoothLink = async (boothId: string) => {
@@ -360,9 +405,15 @@ export default function FinderApp() {
                 className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center active:scale-90 transition-all duration-150"
               >
                 {darkMode ? (
-                  <Sun className="w-4 h-4 text-amber-200" />
+                  <Sun
+                    key="sun"
+                    className="w-4 h-4 text-amber-200 animate-theme-spin"
+                  />
                 ) : (
-                  <Moon className="w-4 h-4 text-white" />
+                  <Moon
+                    key="moon"
+                    className="w-4 h-4 text-white animate-theme-spin"
+                  />
                 )}
               </button>
             </div>
@@ -654,10 +705,25 @@ export default function FinderApp() {
 
             {/* Invention List (with Skeleton Loading + Staggered Reveal) */}
             <div className="space-y-2.5 pt-1">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-stone-900 dark:text-white">
-                  สำรวจสิ่งประดิษฐ์
-                </h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-stone-900 dark:text-white">
+                    สำรวจสิ่งประดิษฐ์
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleRandomBooth}
+                    title="สุ่มแนะนำสิ่งประดิษฐ์น่าสนใจ"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-50 dark:bg-stone-800 hover:bg-brand-100 dark:hover:bg-stone-700 text-brand-700 dark:text-amber-300 border border-brand-200/70 dark:border-stone-700 text-[11px] font-semibold active:scale-90 transition"
+                  >
+                    <Dices
+                      className={`w-3.5 h-3.5 ${
+                        isRollingDice ? "animate-dice-roll" : ""
+                      }`}
+                    />
+                    <span>สุ่มบูธ</span>
+                  </button>
+                </div>
                 <span className="text-[11px] text-stone-500 dark:text-stone-400">
                   {isLoading
                     ? "กำลังโหลด..."
@@ -711,6 +777,9 @@ export default function FinderApp() {
                     return (
                       <div
                         key={inv.invention_id}
+                        ref={(el) => {
+                          cardRefs.current[inv.booth_id] = el;
+                        }}
                         style={{ animationDelay: `${Math.min(idx * 45, 360)}ms` }}
                         onClick={() => {
                           setSelectedBoothId(inv.booth_id);
@@ -1034,6 +1103,19 @@ export default function FinderApp() {
           </button>
         </div>
       </nav>
+
+      {/* ================= BACK TO TOP BUTTON ================= */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          aria-label="กลับขึ้นด้านบน"
+          title="กลับขึ้นด้านบน"
+          className="fixed bottom-20 lg:bottom-6 left-4 z-40 w-10 h-10 rounded-full bg-brand-600 hover:bg-brand-700 text-white shadow-lg flex items-center justify-center active:scale-90 transition animate-toast-pop"
+        >
+          <ArrowUp className="w-4 h-4" />
+        </button>
+      )}
 
       {/* ================= FLOATING TOAST NOTIFICATION ================= */}
       {toastMessage && (

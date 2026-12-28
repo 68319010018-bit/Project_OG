@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Plus,
   Pencil,
@@ -10,9 +10,12 @@ import {
   CheckCircle2,
   CircleDashed,
   Navigation,
+  X,
+  Clock,
 } from "lucide-react";
 import { Booth, Category, Invention, ZoneCode } from "@/types/database";
 import { getWalkingSteps } from "@/data/mockData";
+import { formatRelativeThaiTime } from "@/lib/formatTime";
 
 interface AdminBoothMapProps {
   booths: Booth[];
@@ -48,7 +51,9 @@ export default function AdminBoothMap({
   onDeleteInvention,
   onOpenBoothQr,
 }: AdminBoothMapProps) {
+  const mapCardRef = useRef<HTMLDivElement | null>(null);
   const [selectedBoothId, setSelectedBoothId] = useState<string>("A05");
+  const [popoverBoothId, setPopoverBoothId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "OCCUPIED" | "EMPTY">(
     "ALL"
   );
@@ -109,7 +114,40 @@ export default function AdminBoothMap({
     : null;
   const hoveredBooth =
     booths.find((b) => b.booth_id === hoveredBoothId) || null;
+  const popoverBooth =
+    booths.find((b) => b.booth_id === popoverBoothId) || null;
+  const popoverInvention = popoverBooth
+    ? inventionByBooth[popoverBooth.booth_id] || null
+    : null;
   const selectedSteps = selectedBooth ? getWalkingSteps(selectedBooth) : [];
+
+  const handleSelectBoothWithPopover = (
+    boothId: string,
+    shouldScrollToMap = false
+  ) => {
+    setSelectedBoothId(boothId);
+    setPopoverBoothId(boothId);
+    if (shouldScrollToMap && mapCardRef.current) {
+      mapCardRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }
+  };
+
+  // Compute safe popover position (%) inside the 706x610 SVG container
+  const popoverPos = useMemo(() => {
+    if (!popoverBooth) return null;
+    const rawLeft = ((popoverBooth.pos_x + 20) / 706) * 100;
+    const rawTop = (popoverBooth.pos_y / 610) * 100;
+    const clampedLeft = Math.max(18, Math.min(82, rawLeft));
+    const showBelow = rawTop < 26;
+    return {
+      left: `${clampedLeft}%`,
+      top: `${showBelow ? rawTop + 8 : rawTop - 2}%`,
+      showBelow,
+    };
+  }, [popoverBooth]);
 
   return (
     <div className="space-y-4">
@@ -159,14 +197,17 @@ export default function AdminBoothMap({
       {/* Main Map + Detailed Inspector */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Detailed 84-booth Admin Map */}
-        <div className="xl:col-span-8 bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm">
+        <div
+          ref={mapCardRef}
+          className="xl:col-span-8 bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-stone-900 dark:text-white">
                 แผนผังควบคุมบูธทั้งหมด (Admin Map)
               </h2>
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                สีเข้ม = มีสิ่งประดิษฐ์แล้ว • เส้นประ = บูธว่าง (คลิกบูธเพื่อจัดการได้ทันที)
+                สีเข้ม = มีสิ่งประดิษฐ์แล้ว • เส้นประ = บูธว่าง (คลิก 1 ครั้งเพื่อดูและจัดการทันที)
               </p>
             </div>
 
@@ -211,7 +252,7 @@ export default function AdminBoothMap({
           {/* Map Canvas */}
           <div className="relative rounded-2xl bg-[#f7f2eb] dark:bg-[#1d1916] border border-cream-200 dark:border-stone-800 p-2 sm:p-3 map-dot-grid overflow-hidden">
             {/* Hover Tooltip */}
-            {hoveredBooth && (
+            {hoveredBooth && hoveredBooth.booth_id !== popoverBoothId && (
               <div className="pointer-events-none hidden sm:flex absolute top-3 left-3 z-20 items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-900/90 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold shadow-lg animate-menu-pop max-w-[300px]">
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -219,13 +260,110 @@ export default function AdminBoothMap({
                     backgroundColor: ZONE_COLOR[hoveredBooth.zone_code].solid,
                   }}
                 />
-                <span className="font-bold shrink-0">{hoveredBooth.booth_id}</span>
+                <span className="font-bold shrink-0">
+                  {hoveredBooth.booth_id}
+                </span>
                 <span className="opacity-60">•</span>
                 <span className="truncate">
                   {inventionByBooth[hoveredBooth.booth_id]
                     ? inventionByBooth[hoveredBooth.booth_id].invention_name
-                    : "บูธว่าง (คลิกเพื่อเพิ่มสิ่งประดิษฐ์)"}
+                    : "บูธว่าง (คลิกเพื่อดูและเพิ่มข้อมูล)"}
                 </span>
+              </div>
+            )}
+
+            {/* Floating Quick Action Popover directly on the clicked booth */}
+            {popoverBooth && popoverPos && (
+              <div
+                key={`pop-${popoverBooth.booth_id}`}
+                style={{
+                  left: popoverPos.left,
+                  top: popoverPos.top,
+                  transform: popoverPos.showBelow
+                    ? "translate(-50%, 8px)"
+                    : "translate(-50%, -100%)",
+                }}
+                className="absolute z-30 w-56 sm:w-64 rounded-2xl bg-white/95 dark:bg-[#231d19]/95 backdrop-blur-md border border-cream-200 dark:border-stone-700 shadow-2xl p-3 space-y-2.5 animate-menu-pop"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="px-2 py-0.5 rounded-md text-[11px] font-bold text-white shrink-0"
+                      style={{
+                        backgroundColor:
+                          ZONE_COLOR[popoverBooth.zone_code].solid,
+                      }}
+                    >
+                      {popoverBooth.booth_id}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-stone-900 dark:text-white truncate">
+                        {popoverInvention
+                          ? popoverInvention.invention_name
+                          : `โซน ${popoverBooth.zone_code} • บูธว่าง`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPopoverBoothId(null)}
+                    aria-label="ปิดป็อปอัป"
+                    className="w-6 h-6 rounded-lg bg-cream-100 dark:bg-stone-800 text-stone-500 hover:text-stone-900 dark:hover:text-white flex items-center justify-center shrink-0 active:scale-90 transition"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {popoverInvention ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPopoverBoothId(null);
+                        onEditInvention(popoverInvention);
+                      }}
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      แก้ไข
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPopoverBoothId(null);
+                        onOpenBoothQr(
+                          popoverBooth.booth_id,
+                          popoverInvention.invention_name
+                        );
+                      }}
+                      className="py-1.5 px-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-brand-100 text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95 transition"
+                    >
+                      <QrCode className="w-3 h-3" />
+                      QR
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPopoverBoothId(null);
+                        onAddAtBooth(popoverBooth.booth_id);
+                      }}
+                      className="btn-shine flex-1 py-1.5 px-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1 shadow-sm active:scale-95 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      เพิ่มข้อมูลบูธนี้
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPopoverBoothId(null)}
+                      className="py-1.5 px-2.5 rounded-xl bg-cream-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 text-[11px] font-semibold active:scale-95 transition"
+                    >
+                      ปิด
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -234,6 +372,9 @@ export default function AdminBoothMap({
               className="w-full h-auto select-none"
               role="img"
               aria-label="แผนผังควบคุมบูธสำหรับแอดมิน"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setPopoverBoothId(null);
+              }}
             >
               {/* Stage */}
               <rect
@@ -318,7 +459,7 @@ export default function AdminBoothMap({
                 return (
                   <g
                     key={booth.booth_id}
-                    onClick={() => setSelectedBoothId(booth.booth_id)}
+                    onClick={() => handleSelectBoothWithPopover(booth.booth_id)}
                     onMouseEnter={() => setHoveredBoothId(booth.booth_id)}
                     onMouseLeave={() =>
                       setHoveredBoothId((prev) =>
@@ -352,7 +493,6 @@ export default function AdminBoothMap({
                       {booth.booth_id}
                     </text>
 
-                    {/* Green status dot for occupied booths */}
                     {isOccupied && (
                       <circle
                         cx={booth.pos_x + 36}
@@ -525,6 +665,12 @@ export default function AdminBoothMap({
                   <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
                     ทีม: {selectedInvention.team_name}
                   </p>
+                  <p className="inline-flex items-center gap-1 text-[11px] text-stone-400 mt-1.5">
+                    <Clock className="w-3 h-3" />
+                    <span>
+                      {formatRelativeThaiTime(selectedInvention.updated_at)}
+                    </span>
+                  </p>
                 </div>
 
                 {selectedInvention.description && (
@@ -557,12 +703,13 @@ export default function AdminBoothMap({
             ) : (
               <div className="rounded-2xl border-2 border-dashed border-cream-200 dark:border-stone-700 p-5 text-center space-y-3">
                 <p className="text-xs text-stone-500 dark:text-stone-400">
-                  บูธ <strong>{selectedBooth.booth_id}</strong> ยังไม่มีข้อมูลสิ่งประดิษฐ์
+                  บูธ <strong>{selectedBooth.booth_id}</strong>{" "}
+                  ยังไม่มีข้อมูลสิ่งประดิษฐ์
                 </p>
                 <button
                   type="button"
                   onClick={() => onAddAtBooth(selectedBooth.booth_id)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
+                  className="btn-shine w-full py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
                 >
                   <Plus className="w-4 h-4" />
                   เพิ่มสิ่งประดิษฐ์ลงบูธ {selectedBooth.booth_id}
@@ -588,15 +735,20 @@ export default function AdminBoothMap({
         )}
       </div>
 
-      {/* Empty Booths Quick-Pick Panel */}
+      {/* Empty Booths Quick-Pick Panel (Single-click auto-scroll + popover!) */}
       <div className="bg-white dark:bg-[#221f1c] rounded-3xl border border-cream-200 dark:border-stone-800 p-4 sm:p-5 space-y-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-amber-600" />
-            <h3 className="text-sm font-bold text-stone-900 dark:text-white">
-              รายชื่อบูธที่ยังว่าง ({emptyBooths.length} บูธ)
-              {zoneFilter !== "ALL" && ` — เฉพาะโซน ${zoneFilter}`}
-            </h3>
+          <div>
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-amber-600" />
+              <h3 className="text-sm font-bold text-stone-900 dark:text-white">
+                รายชื่อบูธที่ยังว่าง ({emptyBooths.length} บูธ)
+                {zoneFilter !== "ALL" && ` — เฉพาะโซน ${zoneFilter}`}
+              </h3>
+            </div>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+              คลิก 1 ครั้งที่รหัสบูธเพื่อเลื่อนไปชี้ตำแหน่งบนแผนผังพร้อมป็อปอัปเพิ่มข้อมูลทันที
+            </p>
           </div>
           {zoneFilter !== "ALL" && (
             <button
@@ -614,7 +766,7 @@ export default function AdminBoothMap({
             ทุกบูธในโซนนี้มีข้อมูลครบแล้ว!
           </p>
         ) : (
-          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
+          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto pr-1">
             {emptyBooths.map((b) => {
               const col = ZONE_COLOR[b.zone_code];
               const isSelected = b.booth_id === selectedBoothId;
@@ -622,11 +774,10 @@ export default function AdminBoothMap({
                 <button
                   key={b.booth_id}
                   type="button"
-                  onClick={() => setSelectedBoothId(b.booth_id)}
-                  onDoubleClick={() => onAddAtBooth(b.booth_id)}
-                  title={`คลิกเพื่อดูบูธ ${b.booth_id} หรือดับเบิลคลิกเพื่อเพิ่มข้อมูล`}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all active:scale-90 ${
-                    isSelected ? "ring-2 ring-stone-900 dark:ring-white" : ""
+                  onClick={() => handleSelectBoothWithPopover(b.booth_id, true)}
+                  title={`คลิกเพื่อดูตำแหน่งบูธ ${b.booth_id} บนแผนผัง`}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all hover:-translate-y-0.5 active:scale-90 ${
+                    isSelected ? "ring-2 ring-stone-900 dark:ring-white shadow-sm" : ""
                   }`}
                   style={{
                     backgroundColor: col.soft,
